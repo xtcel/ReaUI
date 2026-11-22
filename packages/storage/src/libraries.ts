@@ -1,8 +1,8 @@
 import { Children, cloneElement, isValidElement } from 'react';
 import type { ReactElement } from 'react';
-import { ALL_IMPORTS, catalogSource, componentDependencies, componentTarget, parseCatalog, serializeElement } from '@rea/document';
+import { ALL_IMPORTS, catalogSource, componentDependencies, componentTarget, parseCatalog, serializeElement, collectAssetReferences, remapStyleAssets, remapOverrideAssets } from '@rea/document';
 import type { DocumentSession, Transaction } from '@rea/document';
-import { getNodeKind, isAssetPath } from '@rea/design';
+import { fontAssetFromPath, getNodeKind, isAssetPath } from '@rea/design';
 import type { ComponentProps, ContainerProps, InstanceProps, NodeOverride } from '@rea/design';
 import type { AssetRecord } from './idb';
 import { StorageService } from './idb';
@@ -16,8 +16,7 @@ export async function publishLibrary(storage:StorageService,session:DocumentSess
   const roots=[...session.components].filter(([,def])=>!def.props.library).map(([key])=>key);if(!roots.length)throw new Error('请先创建本地组件，再发布组件库。');
   const keys=new Set(roots.flatMap(key=>componentDependencies(session,key))),defs=new Map([...session.components].filter(([key])=>keys.has(key)));
   const source=catalogSource(defs),used=new Set<string>();
-  function resources(n:ReactElement<ContainerProps>){const p=n.props as unknown as {src?:string;className?:string};if(getNodeKind(n)==='Image'&&p.src)used.add(p.src);for(const match of (p.className??'').matchAll(/url\((?:['"]?)(assets\/[^)'"\s]+)(?:['"]?)\)/g))used.add(match[1]);for(const child of Children.toArray(n.props.children))if(isValidElement<ContainerProps>(child))resources(child);}
-  for(const def of defs.values())resources(def);
+  for (const definition of defs.values()) collectAssetReferences(definition, used);
   const snapshots:LocalLibraryVersion['assets']=[],assetHashes:string[]=[];
   for(const asset of [...assets].sort((a,b)=>a.path.localeCompare(b.path)))if(used.has(asset.path)){snapshots.push({path:asset.path,type:asset.type,blob:asset.blob});assetHashes.push(`${asset.path}:${await digest(await asset.blob.arrayBuffer())}`);used.delete(asset.path);}
   if(used.size)throw new Error(`组件库缺少资源：${[...used].join('、')}`);
@@ -39,15 +38,15 @@ export function libraryImport(session:DocumentSession,version:LocalLibraryVersio
   function ids(n:ReactElement<ContainerProps>){idMap.set(n.props.designId,keyFor(version.id,`node:${n.props.designId}`));for(const c of Children.toArray(n.props.children))if(isValidElement<ContainerProps>(c))ids(c);}
   for(const def of source.values())ids(def);
   // Resources are immutable too: a rejected upgrade must not replace the pinned version's bytes.
-  const assetMap=new Map(version.assets.map(a=>[a.path,`assets/${keyFor(version.id,`${version.version}:${version.hash}:${a.path}`)}/${a.path.slice(7)}`]));
+  const assetMap=new Map(version.assets.map(a=>[a.path,fontAssetFromPath(a.path)?a.path:`assets/${keyFor(version.id,`${version.version}:${version.hash}:${a.path}`)}/${a.path.slice(7)}`]));
   const target=(path:string)=>path.split('/').map(id=>idMap.get(id)??id).join('/');
   function values(component:string,input:InstanceProps['values']){if(!input)return;const params=source.get(component)?.props.parameters??{};return Object.fromEntries(Object.entries(input).map(([key,value])=>[key,params[key]?.type==='instance'&&typeof value==='string'?keys.get(value)??value:value]));}
-  function overrides(input:Record<string,NodeOverride>|undefined,owner:string){if(!input)return;return Object.fromEntries(Object.entries(input).map(([path,override])=>{const node=componentTarget(source,owner,path),component=override.props?.component??(node?.props as InstanceProps|undefined)?.component;return[target(path),{...override,...(override.props?{props:{...override.props,...(override.props.component?{component:keys.get(override.props.component)??override.props.component}:{}),...(component&&override.props.values?{values:values(component,override.props.values)}:{})}}:{})}];}));}
+  function overrides(input:Record<string,NodeOverride>|undefined,owner:string){if(!input)return;return Object.fromEntries(Object.entries(input).map(([path,override])=>{const node=componentTarget(source,owner,path),component=override.props?.component??(node?.props as InstanceProps|undefined)?.component;return[target(path),{...remapOverrideAssets(override,assetMap),...(override.props?{props:{...override.props,...(override.props.component?{component:keys.get(override.props.component)??override.props.component}:{}),...(component&&override.props.values?{values:values(component,override.props.values)}:{})}}:{})}];}));}
   function copy(n:ReactElement<ContainerProps>):ReactElement<ContainerProps>{
     const p={...n.props,designId:idMap.get(n.props.designId)!} as Record<string,unknown>,kind=getNodeKind(n);
     if(kind==='Image'&&typeof p.src==='string')p.src=assetMap.get(p.src)??p.src;
     if(kind==='SlotContent'&&typeof p.target==='string')p.target=target(p.target);
-    if(typeof p.className==='string')for(const [oldPath,newPath]of assetMap)p.className=(p.className as string).replaceAll(oldPath,newPath);
+    if(typeof p.className==='string')p.className=remapStyleAssets(p.className,assetMap);
     if(kind==='Instance'){
       const ip=n.props as InstanceProps;p.component=keys.get(ip.component)??ip.component;p.overrides=overrides(ip.overrides,ip.component);
       if(ip.values){const params=source.get(ip.component)?.props.parameters??{};p.values=Object.fromEntries(Object.entries(ip.values).map(([key,value])=>[key,params[key]?.type==='instance'&&typeof value==='string'?keys.get(value)??value:value]));}

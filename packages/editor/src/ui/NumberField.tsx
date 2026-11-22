@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { evaluateExpression, stepAmount } from './numeric';
 export interface NumberFieldProps {
-  label:string; value?:number|'mixed'|'conflict'; min?:number; max?:number; disabled?:boolean; hint?:string;
+  label:string; displayLabel?:string; value?:number|'mixed'|'conflict'; min?:number; max?:number; disabled?:boolean; hint?:string;
   onCommit:(value:number)=>void; onStep?:(delta:number)=>void; onPreview?:(value:number|null)=>void; onPreviewStep?:(delta:number|null)=>void;
 }
-export function NumberField({label,value,min=-Infinity,max=Infinity,disabled,hint,onCommit,onStep,onPreview,onPreviewStep}:NumberFieldProps) {
+export function NumberField({label,displayLabel=label,value,min=-Infinity,max=Infinity,disabled,hint,onCommit,onStep,onPreview,onPreviewStep}:NumberFieldProps) {
   const display=typeof value==='number'?String(Math.round(value*1e4)/1e4):'';
   const [draft,setDraft]=useState(display),[invalid,setInvalid]=useState(false);
   const editing=useRef(false),skip=useRef(false),input=useRef<HTMLInputElement>(null);
@@ -25,7 +25,7 @@ export function NumberField({label,value,min=-Infinity,max=Infinity,disabled,hin
     return()=>{finish(true);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',cancel);window.removeEventListener('blur',cancel);window.removeEventListener('keydown',key,true);};
   },[min,max]);
   return <div className={`rea-number-field ${invalid?'rea-invalid':''}`} title={hint}>
-    <span className="rea-number-label" aria-hidden="true" onPointerDown={e=>{if(disabled||e.button!==0)return;e.preventDefault();drag.current={lastX:e.clientX,delta:0,label:e.currentTarget,pointer:e.pointerId};try{const pending=e.currentTarget.requestPointerLock?.();pending?.catch(()=>{});}catch{/* ordinary dragging */}}}>{label}</span>
+    <span className="rea-number-label" aria-hidden="true" onPointerDown={e=>{if(disabled||e.button!==0)return;e.preventDefault();drag.current={lastX:e.clientX,delta:0,label:e.currentTarget,pointer:e.pointerId};try{const pending=e.currentTarget.requestPointerLock?.();pending?.catch(()=>{});}catch{/* ordinary dragging */}}}>{displayLabel}</span>
     <input ref={input} aria-label={label} aria-invalid={invalid||undefined} type="text" inputMode="decimal" disabled={disabled} value={draft} placeholder={value==='mixed'?'Mixed':value==='conflict'?'冲突':'自动'} onAnimationEnd={()=>setInvalid(false)} onFocus={()=>{editing.current=true;input.current?.select();}} onChange={e=>{setInvalid(false);setDraft(e.target.value);}} onBlur={commit} onKeyDown={e=>{
       e.stopPropagation();if(e.key==='Escape'){e.preventDefault();skip.current=true;setDraft(display);e.currentTarget.blur();}
       if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}

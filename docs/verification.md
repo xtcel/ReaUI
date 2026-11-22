@@ -948,3 +948,47 @@ dist/workbuddy/reaui-designer-1.2.0.zip    1003.6 KB  15 项
 
 - `npm publish`（需要本人 2FA/OTP）：`cd packages/reaui-cli && npm publish --access public`、`cd packages/reaui-mcp && npm publish --access public`。发布前 `npx -y @xtcel/reaui-cli@0.3.0` 会 404，插件的 npx 兜底此时不可用，但内置产物不受影响。
 - WorkBuddy 里重新加载插件／重新注册专家后，MCP 工具是否出现在对话中，需要在宿主内确认（静态产物已就绪）。
+
+# AI 面板移到右栏（2026-11-21）
+
+## 行为
+
+- 左栏只剩「图层 / 资源」；右栏是「设计 / 检查 / AI」，打开文档默认停在 AI。
+- 用户选中图层（画布点选、图层树、快捷键、事务提交后的自动选中）时右栏从 AI 切到设计；AI 面板内点「在画布中定位」只移动选区与相机，不切换标签。
+- 标签切换只隐藏、不卸载：AI 会话、输入草稿、滚动位置与执行中的轮次保持不变。
+- 右栏宽度分标签记忆：AI 用 `rea.editor.agentWidth`（默认 360px），设计与检查用 `rea.editor.rightWidth`（默认 280px），都在 200–400px 内。
+- 小于 900px 时 AI 与设计共用右侧抽屉，顶栏提供「图层 / 设计 / AI」三个入口；打开文档不再自动展开抽屉。
+
+## 自动检查
+
+- `pnpm typecheck`、`pnpm build` 通过。
+- `pnpm vitest run`：新增 `panelTabs.test.ts` 4 项通过；其余 626 项通过，2 项失败（`packages/storage` 的 `.reaui` 匹配、`systemMenu` 的颜色大小写）由工作区既有改动引起，与本次面板改动无关。
+- `node scripts/verify-agent-panel-right.mjs`（CDP + headless Chrome，1440×900 与 480×860）：15 项全部通过——左栏两标签、右栏三标签、默认 AI、AI 渲染在右栏内、AI 360px / 设计 280px、选中图层自动切到设计、面板节点身份不变证明 AI 未被卸载、点 AI 标签回到会话且宽度恢复、移动端默认不展开抽屉、AI / 设计按钮分别打开右侧抽屉并停在对应标签、无控制台错误。
+- `openspec validate move-agent-panel-to-right-rail --strict`、`git diff --check` 通过。
+
+## 未覆盖
+
+- 真实 Codex / API 生成期间在 AI 与设计之间往返的状态保留：本次只用 `hidden` 保证不卸载，未跑真实生成；切换规则有单测，运行态需一次真机生成复核。
+- 桌面版（Tauri）窗口内的右栏宽度记忆未单独复核，沿用浏览器 localStorage 路径。
+
+# 右栏改为 Agent 优先并统一宽度（2026-11-22）
+
+补充并取代上一节中「右栏三个标签名」与「按标签分别记忆宽度（360 / 280）」的口径。
+
+## 行为
+
+- 右栏标签依次为「Agent / 设计 / 检查」，Agent 仅注入设计 Agent 时出现，打开文档默认停在 Agent。
+- 右栏宽度统一为一份（`rea.editor.rightWidth`，默认 320px，200–400px 可调），切换标签不改变右栏与画布宽度；`rea.editor.agentWidth` 停用。
+- 会话面板的无障碍名称、会话切换提示与画布「引用选中图层给 Agent」提示统一改为 Agent。
+
+## 自动检查
+
+- `pnpm typecheck`、`pnpm build` 通过。
+- `pnpm vitest run packages/editor/src/session/panelTabs.test.ts`：4 项通过。
+- `node scripts/verify-agent-panel-right.mjs`（CDP + headless Chrome，1440×900 与 480×860）：15 项全部通过——右栏顺序为 Agent / 设计 / 检查、默认停在 Agent、Agent 渲染在右栏内、右栏 320px、选中图层自动切到设计、面板节点身份不变证明未卸载、切到设计与切回 Agent 后宽度都是 320px、移动端默认不展开抽屉、Agent / 设计按钮分别打开右侧抽屉并停在对应标签、无控制台错误。
+- `openspec validate move-agent-panel-to-right-rail --strict`、`git diff --check` 通过。
+
+## 未覆盖
+
+- 真实 Codex / API 生成期间在 Agent 与设计之间往返的状态保留：仍只用 `hidden` 保证不卸载，需要一次真机生成复核。
+- 320px 下 Agent 输入区比原 360px 略紧，附件与设计系统选择器仍单行；未在更小字体 / 缩放比下复核。

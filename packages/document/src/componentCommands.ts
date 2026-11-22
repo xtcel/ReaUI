@@ -1,16 +1,16 @@
 import { Children, cloneElement, isValidElement, createElement } from 'react';
 import type { ReactElement } from 'react';
-import { Component, Frame, Instance, Slot, SlotContent } from '@rea/design';
+import { Component, Frame, Instance, Slot, SlotContent, getNodeKind } from '@rea/design';
 import type { ComponentProps, ContainerProps, InstanceProps, NodeOverride, SlotProps } from '@rea/design';
 import { patchClassNames, readAllProperties } from '@rea/tailwind';
 import type { PropertyInput, PropertyGroupKey } from '@rea/tailwind';
 import type { Transaction, SourceOperation, DocumentSession, StylePatch } from './session';
-import { catalogSource, componentRoot, componentTarget, visualChildren } from './components';
+import { catalogSource, componentRoot, componentTarget, componentValues, visualChildren } from './components';
 import { serializeElement, sourceElement } from './serialize';
 import type { NodeRect } from './structure';
 
 const uid=(prefix:string)=>`${prefix}-${crypto.randomUUID().replaceAll('-','')}`;
-const placementGroups=new Set(['position-type','left','top','right','bottom','width','height','rotate','flex-size','self']);
+const placementGroups=new Set(['position-type','left','top','right','bottom','width','height','rotate','flex-size','self','mix-blend-mode']);
 export function placementStyles(className:string):StylePatch{
   const result:StylePatch={};for(const [key,value]of Object.entries(readAllProperties(className))){if(!placementGroups.has(key)||value==='conflict')continue;result[key as PropertyGroupKey]=(value&&typeof value==='object'&&'type'in value?value.type==='fixed'?value.value:value.keyword:value) as PropertyInput;}return result;
 }
@@ -27,9 +27,9 @@ export function extractComponent(session:DocumentSession,pageId:string,ids:reado
   if(!node||node.locked)throw new Error('目标不存在或已锁定。');
   const original=sourceNode(parsed!.source,rootId);if(!original)throw new Error('不能从派生图层创建组件，请先分离实例。');
   const root=cloneDesignTree(original),key=uid('component'),instanceId=uid('instance'),defs=new Map(candidate.components),cls=root.props.className??'';
-  const clean=cloneElement(root,{className:patchClassNames(cls,{'position-type':'relative',left:null,top:null,rotate:null})});
+  const clean=cloneElement(root,{className:patchClassNames(cls,{'position-type':'relative',left:null,top:null,right:null,bottom:null,rotate:null})});
   defs.set(key,createElement(Component,{id:key,designId:uid('definition'),name:name.trim()||'新组件'},clean));
-  const placementPatch=placementStyles(cls);delete placementPatch.width;delete placementPatch.height;
+  const placementPatch=placementStyles(cls);delete placementPatch.width;delete placementPatch.height;delete placementPatch['mix-blend-mode'];
   const placement=sourceElement('Instance',{designId:instanceId,component:key,name:name.trim()||'新组件',className:patchClassNames('',placementPatch)});
   ops.push({type:'catalog',source:catalogSource(defs)},{type:'replace',pageId,id:rootId,fragment:placement});
   return {transaction:{label:'创建组件',ops},key,instanceId};
@@ -41,6 +41,50 @@ export function detachInstance(session:DocumentSession,pageId:string,id:string):
   const flat=materializeElement(root),newId=flat.props.designId;
   const placed=cloneElement(flat,{className:patchClassNames(root.props.className??'',placementStyles(node.element.props.className??''))});
   return {id:newId,transaction:{label:'分离实例',ops:[{type:'replace',pageId,id,fragment:serializeElement(placed)}]}};
+}
+
+export function initialInstanceValues(def: ReactElement<ComponentProps>): Record<string, unknown> | undefined {
+  const required = Object.entries(def.props.parameters ?? {}).filter(([, parameter]) => parameter.required && parameter.default === undefined);
+  if (!required.length) return;
+  const preview = componentValues(def, {}, true);
+  return Object.fromEntries(required.map(([name]) => [name, preview[name]]));
+}
+
+export function switchInstance(session: DocumentSession, pageId: string, id: string, component: string) {
+  const parsed = session.pages.get(pageId) ?? [...session.componentPages.values()].find(page => page.page.id === pageId);
+  const raw = parsed && sourceNode(parsed.source, id);
+  const def = session.components.get(component);
+  if (raw?.type !== Instance || !def) throw new Error('实例或目标组件不存在。');
+  const props = raw.props as InstanceProps;
+  const previous = session.components.get(props.component)!;
+  const values = initialInstanceValues(def) ?? {};
+  for (const [name, parameter] of Object.entries(def.props.parameters ?? {})) {
+    const own = props.values?.[name];
+    if (own !== undefined && previous.props.parameters?.[name]?.type === parameter.type &&
+        (parameter.type !== 'enum' || parameter.options?.includes(String(own)))) values[name] = own;
+  }
+  const variant = def.props.variants?.find(item =>
+    JSON.stringify(Object.entries(item.axes).sort()) === JSON.stringify(Object.entries(props.variant ?? {}).sort()))?.axes;
+  const slots: ReactElement<SlotProps>[] = [];
+  function collectSlots(node: ReactElement<ContainerProps>) {
+    if (node.type === Slot) slots.push(node as ReactElement<SlotProps>);
+    if (node.type !== Instance) visualChildren(node.props.children).forEach(collectSlots);
+  }
+  collectSlots(componentRoot(def));
+  const contents = visualChildren(props.children);
+  const retained = contents.filter(content => {
+    const slotContent = content.props as { slotId?: string; target?: string };
+    const slot = !slotContent.target && slots.find(item => item.props.slotId === slotContent.slotId);
+    return slot && (!slot.props.accepts || visualChildren(content.props.children).every(child =>
+      slot.props.accepts!.includes(getNodeKind(child)!)));
+  });
+  const replacement = createElement(Instance, {
+    ...props, component, values: Object.keys(values).length ? values : undefined, variant, overrides: undefined,
+  }, ...retained);
+  const transaction: Transaction = {
+    label: '切换组件', ops: [{ type: 'replace', pageId, id, fragment: serializeElement(replacement) }],
+  };
+  return { transaction, discardedSlots: contents.length - retained.length };
 }
 export function materializeElement(n:ReactElement<ContainerProps>):ReactElement<ContainerProps>{
     if(n.type===Instance){
@@ -59,7 +103,13 @@ export function resetOverride(session:DocumentSession,pageId:string,id:string,ta
   const overrides=structuredClone(p.overrides??{});
   if(target&&property){const override:NodeOverride={...overrides[target]};if(property==='text')delete override.text;else if(property.startsWith('props:')){delete override.props?.[property.slice(6) as keyof NonNullable<NodeOverride['props']>];}else{delete override.styles?.[property];}if(!Object.keys(override.styles??{}).length)delete override.styles;if(!Object.keys(override.props??{}).length)delete override.props;if(Object.keys(override).length)overrides[target]=override;else delete overrides[target];}
   else if(target)delete overrides[target];
-  const ops:SourceOperation[]=[{type:'set',pageId,id,props:target?{overrides}:{overrides:undefined,values:undefined}}];
+  const requiredValues = Object.fromEntries(Object.entries(p.values ?? {}).filter(([name]) => {
+    const parameter = session.components.get(p.component)?.props.parameters?.[name];
+    return parameter?.required && parameter.default === undefined;
+  }));
+  const ops:SourceOperation[]=[{type:'set',pageId,id,
+    props:target?{overrides}:{overrides:undefined,variant:undefined,values:Object.keys(requiredValues).length?requiredValues:undefined},
+    styles:target?undefined:{'mix-blend-mode':null}}];
   if(!target)for(const child of visualChildren(p.children))ops.push({type:'delete',pageId,id:child.props.designId});
   return{label:'重置实例覆盖',ops};
 }

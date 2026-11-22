@@ -1,3 +1,5 @@
+import { fontAssetsIn, fontFaceCss } from '@rea/design';
+
 /**
  * 位图导出：把画布上真实渲染的节点克隆一份，内联计算样式后交给浏览器栅格化。
  * 与画布共用同一份 DOM 与样式，因此阴影、渐变、旋转、圆角都不需要在这里重新解释。
@@ -19,11 +21,12 @@ export interface RasterOptions {
   inset: { x: number; y: number };
   scale: number;
   format: 'png' | 'jpg' | 'webp';
+  assetUrls?: Readonly<Record<string, string>>;
 }
 
 const MIME: Record<RasterOptions['format'], string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
-async function dataUrlOf(url: string): Promise<string> {
+export async function dataUrlOf(url: string): Promise<string> {
   if (!url || url.startsWith('data:')) return url;
   const blob = await (await fetch(url)).blob();
   return await new Promise<string>((resolve, reject) => {
@@ -53,10 +56,11 @@ const URL_PATTERN = /url\((["']?)((?:blob:|https?:)[^"')]+)\1\)/g;
 
 /** 外部资源必须变成 data URL，否则序列化后的图片加载不到。 */
 async function inlineAssets(target: Element) {
-  const elements: Element[] = [...target.querySelectorAll('*')];
-  if (target.children.length === 0 || target instanceof HTMLImageElement) elements.unshift(target);
+  const elements: Element[] = [target, ...target.querySelectorAll('*')];
   for (const element of elements) {
     if (element instanceof HTMLImageElement && element.src) element.src = await dataUrlOf(element.src);
+    if (element instanceof SVGImageElement && element.getAttribute('href'))
+      element.setAttribute('href', await dataUrlOf(element.getAttribute('href')!));
     const style = (element as HTMLElement).style;
     if (!style?.cssText.includes('url(')) continue;
     for (const property of ['background-image', 'mask-image', 'border-image-source', 'list-style-image'] as const) {
@@ -86,6 +90,18 @@ export async function rasterize(element: Element, options: RasterOptions): Promi
   const stage = document.createElement('div');
   stage.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
   stage.style.cssText = `position:relative;width:${width}px;height:${height}px;overflow:hidden;`;
+  const fonts = new Map<string, string>();
+  for (const node of [clone, ...clone.querySelectorAll<HTMLElement>('*')]) {
+    for (const font of fontAssetsIn(node.style?.fontFamily ?? '')) {
+      const url = options.assetUrls?.[font.path];
+      if (url && !fonts.has(font.family)) fonts.set(font.family, fontFaceCss(font, await dataUrlOf(url)));
+    }
+  }
+  if (fonts.size) {
+    const style = document.createElement('style');
+    style.textContent = [...fonts.values()].join('\n');
+    stage.append(style);
+  }
   stage.append(clone);
   const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}">${new XMLSerializer().serializeToString(stage)}</foreignObject></svg>`;
   // 必须用 data URL：blob URL 承载的 foreignObject 会让 canvas 变成「受污染」状态，

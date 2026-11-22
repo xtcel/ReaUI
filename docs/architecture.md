@@ -51,7 +51,7 @@ rea.json + pages/*.page.tsx + components/main.components.tsx? + assets
 
 ## M2 外壳与会话状态
 
-`EditorShell` 组织 44px 顶栏、默认 240px 左栏、无限画布和默认 280px 右栏。`ui/` 提供 Button、IconButton、Tooltip、Menu、Tabs、Panel、Section、Field、Dialog、SplitPane；菜单支持键盘导航，分隔条可拖动或用方向键调整。侧栏宽度限制在 200–400px，独立存于 localStorage 的 `rea.editor.leftWidth` / `rea.editor.rightWidth`，不写入设计文档。小于 900px 时左右栏成为互斥抽屉。
+`EditorShell` 组织 44px 顶栏、默认 240px 左栏、无限画布和右栏。左栏只承载「图层 / 资源」；右栏是「Agent / 设计 / 检查」三个标签——Agent 会话与会话切换都在右栏并排在最前（有 Agent 时默认停在它），用户选中图层时自动切回「设计」，而 Agent 面板自己的「在画布中定位」只移动选区、不抢面板。右栏宽度对所有标签统一（默认 320px），切换标签不改变画布宽度；左栏与右栏分别存于 `rea.editor.leftWidth` / `rea.editor.rightWidth`。`ui/` 提供 Button、IconButton、Tooltip、Menu、Tabs、Panel、Section、Field、Dialog、SplitPane；菜单支持键盘导航，分隔条可拖动或用方向键调整。侧栏宽度限制在 200–400px，存放于 localStorage，不写入设计文档。小于 900px 时左右栏成为互斥抽屉，Agent 与设计共用右侧抽屉。
 
 主菜单承载文档操作、整页代码导出、图片导出与快捷键。左栏负责页面就地重命名、排序和带确认的删除；图层树反转各级源码子节点顺序，使上层在上，画布选择会展开祖先并滚动到行。右栏的「设计」承载属性编辑；「检查」从当前解析页的 AST 源码范围截取所选节点与子节点，不保存代码副本。片段超过 200 行只截断展示，复制仍使用完整片段；无选区时显示页面概要。
 

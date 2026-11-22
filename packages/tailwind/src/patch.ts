@@ -1,6 +1,7 @@
 import { parseClassNames, splitClassNames } from './parser';
 import { fixedValue, PROPERTY_GROUPS } from './groups';
 import type { PropertyGroupKey, PropertyValue, PropertyInput } from './groups';
+import { isGradientStopToken } from './paints';
 
 /**
  * Patch a single property group in a className string.
@@ -33,7 +34,7 @@ export function patchClassName(
   // Find non-variant tokens matching this group
   const matchIndices: number[] = [];
   parsedTokens.forEach((t, i) => {
-    if (t.variants.length === 0 && group.matches(t)) {
+    if (t.variants.length === 0 && (group.matches(t) || groupKey === 'background-image' && isGradientStopToken(t))) {
       matchIndices.push(i);
     }
   });

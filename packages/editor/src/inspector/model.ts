@@ -1,4 +1,4 @@
-import { PROPERTY_GROUPS, parseClassNames, patchClassName, propertyNumber, readProperty } from '@rea/tailwind';
+import { PROPERTY_GROUPS, parseClassNames, propertyNumber, readProperty } from '@rea/tailwind';
 import type { ClassToken, PropertyGroupKey, PropertyInput, PropertyValue } from '@rea/tailwind';
 import type { IndexedNode, InspectedPage } from '@rea/design';
 import type { SourceOperation, StylePatch, Transaction } from '@rea/document';
@@ -6,11 +6,11 @@ import type { Rect } from '@rea/geometry';
 export type MergedValue<V> = V|'mixed'|'conflict'|undefined;
 export interface FieldDescriptor<V=PropertyValue> {
   group:PropertyGroupKey; read:(tokens:ClassToken[])=>V|'conflict'|undefined;
-  write:(tokens:ClassToken[],value:PropertyInput)=>ClassToken[]; appliesTo:(node:IndexedNode)=>boolean;
+  appliesTo:(node:IndexedNode)=>boolean;
 }
 export const nodeClass=(node:IndexedNode)=>node.element.props.className??'';
 export function fieldDescriptor(group:PropertyGroupKey,appliesTo:(node:IndexedNode)=>boolean=()=>true):FieldDescriptor {
-  return {group,appliesTo,read:tokens=>readProperty(tokens.map(t=>t.raw).join(' '),group),write:(tokens,value)=>parseClassNames(patchClassName(tokens.map(t=>t.raw).join(' '),group,value))};
+  return {group,appliesTo,read:tokens=>readProperty(tokens.map(t=>t.raw).join(' '),group)};
 }
 export function mergeField<V>(nodes:readonly IndexedNode[],descriptor:FieldDescriptor<V>):MergedValue<V> {
   const values=nodes.filter(descriptor.appliesTo).map(n=>descriptor.read(parseClassNames(nodeClass(n))));
@@ -18,8 +18,8 @@ export function mergeField<V>(nodes:readonly IndexedNode[],descriptor:FieldDescr
   return values.every(v=>JSON.stringify(v)===JSON.stringify(values[0]))?values[0]:'mixed';
 }
 export function fieldTransaction(nodes:readonly IndexedNode[],descriptor:FieldDescriptor,value:PropertyInput|((node:IndexedNode)=>PropertyInput)):Transaction {
-  const applicable=nodes.filter(n=>!n.locked&&descriptor.appliesTo(n));
-  return {label:`修改 ${descriptor.group}`,coalesceKey:`field:${descriptor.group}:${applicable.map(n=>n.id).sort().join(',')}`,ops:applicable.map(n=>({type:'set',pageId:n.pageId,id:n.id,props:{className:descriptor.write(parseClassNames(nodeClass(n)),typeof value==='function'?value(n):value).map(t=>t.raw).join(' ')}}))};
+  return stylesTransaction(nodes.filter(descriptor.appliesTo), descriptor.group,
+    node => ({ [descriptor.group]: typeof value === 'function' ? value(node) : value }));
 }
 export function otherStyles(node:IndexedNode):string[]{return parseClassNames(nodeClass(node)).filter(t=>t.variants.length>0||!Object.values(PROPERTY_GROUPS).some(g=>g.matches(t))).map(t=>t.raw);}
 export function sectionVisibility(nodes:readonly IndexedNode[],page:InspectedPage){return {frame:nodes.some(n=>n.kind==='Frame'&&n.parentId===page.source.props.designId),layout:nodes.some(n=>n.kind==='Frame'||n.kind==='Group'),text:nodes.some(n=>n.kind==='Text'),appearance:nodes.some(n=>!['Page','Text'].includes(n.kind))};}

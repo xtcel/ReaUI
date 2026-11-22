@@ -8,3 +8,4 @@ export * from './compiler';
 export * from './extended';
 export * from './composites';
 export * from './textSizing';
+export * from './paints';

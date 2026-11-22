@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_IMPORTS, COMPONENT_FILE, DocumentSession, createManifest, parseCatalog } from './index';
+import { ALL_IMPORTS, COMPONENT_FILE, DocumentSession, createManifest, parseCatalog, resetOverride, switchInstance } from './index';
 
 const catalog=(body:string)=>`import { ${ALL_IMPORTS} } from '@rea/design';export default <Components>${body}</Components>;`;
 const button=`<Component id="button-main" designId="component-button" name="按钮" parameters={{label:{type:'string',default:'按钮'}}} variants={[{name:'小号',axes:{size:'small'},overrides:{'button-root':{styles:{width:100}}}},{name:'大号',axes:{size:'large'},overrides:{'button-root':{styles:{width:200}}}}]}><Frame designId="button-root" className="relative w-40 h-12 bg-blue-500 rounded-lg p-4"><Text designId="button-text" binding="label" /></Frame></Component>`;
@@ -67,4 +67,37 @@ it('keeps a hundred linked backgrounds synchronized while preserving one local o
   s=s.commit({label:'主组件背景',ops:[{type:'set',pageId:'edit-button-main',id:'button-root',styles:{bg:'#00ff00'}}]});
   expect([...s.pages.get('home')!.page.nodes.values()].filter(n=>n.element.props.className?.includes('bg-[#00FF00]'))).toHaveLength(99);
   expect(s.pages.get('home')!.page.nodes.get('instance-0/button-root')!.element.props.className).toContain('bg-[#FF0000]');
+});
+
+it('keeps paint overrides local and evaluates instance blending on the whole instance', () => {
+  const source = doc('<Instance designId="instance-one" component="button-main" className="w-full"/><Instance designId="instance-two" component="button-main"/>');
+  const gradient = 'radial-gradient(ellipse_at_center,#FFFFFF_0%,#000000_100%)';
+  const edited = source.commit({ label: '实例外观', ops: [
+    { type: 'set', pageId: 'home', id: 'instance-one/button-root', styles: { 'background-image': gradient } },
+    { type: 'set', pageId: 'home', id: 'instance-one', styles: { 'mix-blend-mode': 'multiply' } },
+  ] });
+  const nodes = edited.pages.get('home')!.page.nodes;
+  expect(nodes.get('instance-one')!.element.props.className).toContain('w-full');
+  expect(nodes.get('instance-one')!.element.props.className).toContain('mix-blend-multiply');
+  expect(nodes.get('instance-one/button-root')!.element.props.className).toContain(gradient);
+  expect(nodes.get('instance-two/button-root')!.element.props.className).not.toContain(gradient);
+  expect(edited.commit(resetOverride(edited, 'home', 'instance-one')).pages.get('home')!.page.nodes.get('instance-one')!.element.props.className).toBe('w-full h-12');
+  expect(edited.undo().files).toEqual(source.files);
+});
+
+it('switches shared definitions while preserving compatible values, position and slots', () => {
+  const card = (name: string) => `<Component id="card-${name}" designId="definition-${name}" parameters={{label:{type:'string',default:'默认'}}}>
+    <Frame designId="root-${name}" className="w-20 h-20"><Text designId="heading-${name}" binding="label"/>
+    <Slot designId="slot-${name}" slotId="body-main" accepts={['Text']}/></Frame></Component>`;
+  const source = doc(`<Instance designId="card-one" component="card-first" className="absolute left-4 top-10" values={{label:'实例标题'}}>
+    <SlotContent designId="own-slot" slotId="body-main"><Text designId="own-text">正文</Text></SlotContent>
+  </Instance>`, card('first') + card('second'));
+  const result = switchInstance(source, 'home', 'card-one', 'card-second');
+  expect(result.discardedSlots).toBe(0);
+  const changed = source.commit(result.transaction);
+  const nodes = changed.pages.get('home')!.page.nodes;
+  expect(nodes.get('card-one')!.element.props.className).toContain('left-4 top-10');
+  expect(nodes.get('card-one/heading-second')!.element.props.children).toBe('实例标题');
+  expect(nodes.get('own-text')!.element.props.children).toBe('正文');
+  expect(changed.undo().files).toEqual(source.files);
 });

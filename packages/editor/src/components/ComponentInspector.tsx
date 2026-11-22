@@ -1,19 +1,46 @@
 import { Children, cloneElement, createElement, isValidElement, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Component as ComponentIcon, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { Instance, Slot, Text } from '@rea/design';
+import { Instance, Slot, Text, getNodeKind } from '@rea/design';
 import type { ComponentProps, ComponentVariant, ContainerProps, IndexedNode, InstanceProps, NodeOverride, Parameter } from '@rea/design';
-import { componentRoot, editComponentDefinition, resetOverride, setComponentRoot, sourceNode } from '@rea/document';
+import { componentRoot, editComponentDefinition, resetOverride, setComponentRoot, sourceNode, switchInstance } from '@rea/document';
 import type { DocumentSession, Transaction } from '@rea/document';
-import { readAllProperties } from '@rea/tailwind';
+import { PROPERTY_GROUPS, readAllProperties } from '@rea/tailwind';
+import type { PropertyGroupKey, PropertyInput } from '@rea/tailwind';
 import { Button, Dialog, IconButton, NumberField, Select } from '../ui';
 
 type Props={session:DocumentSession;pageId:string;nodes:readonly IndexedNode[];editingComponent?:string|null;onTransaction:(tx:Transaction)=>unknown;onCreate:()=>void;onEdit:(key:string)=>void;onDetach:(id:string)=>void;onNotice:(message:string)=>void;onOpenSource:(key:string)=>void};
 const uid=(prefix:string)=>`${prefix}-${crypto.randomUUID().slice(0,12)}`;
 function mapTree(root:ReactElement<ContainerProps>,fn:(n:ReactElement<ContainerProps>)=>ReactElement<ContainerProps>):ReactElement<ContainerProps>{const next=cloneElement(root,undefined,...Children.toArray(root.props.children).map(c=>isValidElement<ContainerProps>(c)?mapTree(c,fn):c));return fn(next);}
-function snapshot(root:ReactElement<ContainerProps>){const overrides:Record<string,NodeOverride>={};function visit(n:ReactElement<ContainerProps>){const props=n.props,styles=Object.fromEntries(Object.entries(readAllProperties(props.className??'')).filter(([,v])=>v!=='conflict').map(([k,v])=>[k,v&&typeof v==='object'&&'type'in v?v.type==='fixed'?v.value:v.keyword:v]));overrides[props.designId]={styles,...(n.type===Text&&!(props as {binding?:string}).binding?{text:String(props.children??'')}:{})};for(const c of Children.toArray(props.children))if(isValidElement<ContainerProps>(c))visit(c);}visit(root);return overrides;}
+function snapshot(root: ReactElement<ContainerProps>) {
+  const overrides: Record<string, NodeOverride> = {};
+  function visit(node: ReactElement<ContainerProps>) {
+    const { props } = node;
+    const values = readAllProperties(props.className ?? '');
+    const styles: NonNullable<NodeOverride['styles']> = {};
+    if (['Frame', 'Group', 'Rect', 'Ellipse', 'Polygon', 'Star', 'Slot'].includes(getNodeKind(node) ?? '')) {
+      for (const key of ['background-image', 'background-size', 'background-position', 'background-repeat'])
+        if (values[key] === undefined) styles[key] = null;
+    }
+    if (values['mix-blend-mode'] === undefined) styles['mix-blend-mode'] = null;
+    for (const [key, value] of Object.entries(values)) {
+      if (value === 'conflict') continue;
+      const input = value && typeof value === 'object' && 'type' in value ?
+        value.type === 'fixed' ? value.value : value.keyword : value;
+      try {
+        PROPERTY_GROUPS[key as PropertyGroupKey].write(input as PropertyInput);
+        styles[key] = input;
+      } catch { /* Keep source-only utilities inherited from the definition. */ }
+    }
+    overrides[props.designId] = { styles, ...(node.type === Text && !(props as { binding?: string }).binding ? { text: String(props.children ?? '') } : {}) };
+    for (const child of Children.toArray(props.children)) if (isValidElement<ContainerProps>(child)) visit(child);
+  }
+  visit(root);
+  return overrides;
+}
 
 export function ComponentInspector({session,pageId,nodes,editingComponent,onTransaction,onCreate,onEdit,onDetach,onNotice,onOpenSource}:Props){
+  const [pendingSwitch,setPendingSwitch]=useState<{component:string;count:number}|null>(null);
   const [propertyDialog,setPropertyDialog]=useState(false),[variantDialog,setVariantDialog]=useState(false),[slotDialog,setSlotDialog]=useState(false);
   const parsed=session.pages.get(pageId)??[...session.componentPages.values()].find(p=>p.page.id===pageId),selected=nodes.length===1?nodes[0]:undefined;
   const origin=selected&&parsed?.page.origins?.get(selected.id),instanceId=origin?.instanceId??(selected?.kind==='Instance'&&!selected.id.includes('/')?selected.id:undefined);
@@ -21,6 +48,8 @@ export function ComponentInspector({session,pageId,nodes,editingComponent,onTran
   const raw=instanceId&&parsed?sourceNode(parsed.source,instanceId):undefined,ip=(nestedInstance?.element??raw)?.props as InstanceProps|undefined;
   const key=editingComponent??ip?.component,def=key?session.components.get(key):undefined,root=def?componentRoot(def):undefined;
   const writable=!!editingComponent&&!def?.props.library;
+  const instanceLocked=!!selected?.locked;
+  const overrideTarget=!nestedInstance ? origin?.target??root?.props.designId : undefined;
   function safe(action:()=>void){try{action();}catch(error){onNotice(error instanceof Error?error.message:String(error));}}
   function instanceProps(props:Record<string,unknown>){if(instanceId)onTransaction({label:'编辑组件实例',ops:[{type:'set',pageId,id:nestedInstance?.id??instanceId,props}]});}
   function setValue(name:string,value:unknown){
@@ -37,27 +66,44 @@ export function ComponentInspector({session,pageId,nodes,editingComponent,onTran
       onTransaction({label:'重置嵌套实例',ops:[{type:'set',pageId,id:origin.instanceId,props:{overrides}}]});
     }else if(instanceId)onTransaction(resetOverride(session,pageId,instanceId));
   }
+  function chooseComponent(component:string, confirmed=false) {
+    if(!instanceId||component===ip?.component)return;
+    if(nestedInstance) {
+      instanceProps({component,values:undefined,variant:undefined});
+      return;
+    }
+    const {transaction,discardedSlots}=switchInstance(session,pageId,instanceId,component);
+    if(discardedSlots&&!confirmed){setPendingSwitch({component,count:discardedSlots});return;}
+    if(onTransaction(transaction))setPendingSwitch(null);
+  }
+  function setVariant(variant: InstanceProps['variant']) {
+    instanceProps({variant:variant??(nestedInstance?{}:undefined)});
+  }
   function parameterDefault(name:string,p:Parameter,value:unknown){if(key&&def)onTransaction(editComponentDefinition(session,key,{parameters:{...def.props.parameters,[name]:{...p,default:value as Parameter['default']}}}));}
-  function control(name:string,p:Parameter,value:unknown,change:(value:unknown)=>void){const label=p.name??name;return p.type==='boolean'?<label className="rea-toggle"><input type="checkbox" aria-label={label} disabled={!!editingComponent&&!writable} checked={Boolean(value)} onChange={e=>change(e.target.checked)}/>{label}</label>:p.type==='number'?<NumberField disabled={!!editingComponent&&!writable} label={label} value={Number(value??0)} onCommit={change}/>:p.type==='enum'||p.type==='instance'?<Select disabled={!!editingComponent&&!writable} label={label} value={String(value??'')} options={p.type==='enum'?(p.options??[]).map(v=>({value:v,label:v})):[...session.components].map(([k,d])=>({value:k,label:d.props.name??k}))} onChange={change}/>:<label className="rea-component-label">{label}<input disabled={!!editingComponent&&!writable} className="rea-input" aria-label={label} key={`${instanceId??key}:${name}:${String(value)}`} defaultValue={String(value??'')} onBlur={e=>{if(e.target.value!==String(value??''))change(e.target.value);}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>;}
+  function control(name:string,p:Parameter,value:unknown,change:(value:unknown)=>void){const label=p.name??name;return p.type==='boolean'?<label className="rea-toggle"><input type="checkbox" aria-label={label} disabled={editingComponent?!writable:instanceLocked} checked={Boolean(value)} onChange={e=>change(e.target.checked)}/>{label}</label>:p.type==='number'?<NumberField disabled={editingComponent?!writable:instanceLocked} label={label} value={Number(value??0)} onCommit={change}/>:p.type==='enum'||p.type==='instance'?<Select disabled={editingComponent?!writable:instanceLocked} label={label} value={String(value??'')} options={p.type==='enum'?(p.options??[]).map(v=>({value:v,label:v})):[...session.components].map(([k,d])=>({value:k,label:d.props.name??k}))} onChange={change}/>:<label className="rea-component-label">{label}<input disabled={editingComponent?!writable:instanceLocked} className="rea-input" aria-label={label} key={`${instanceId??key}:${name}:${String(value)}`} defaultValue={String(value??'')} onBlur={e=>{if(e.target.value!==String(value??''))change(e.target.value);}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>;}
   if(!def)return <section className="rea-component-section"><Button disabled={!nodes.length||nodes.some(n=>n.locked||n.id.includes('/'))} onClick={onCreate}><ComponentIcon size={14}/>创建组件</Button></section>;
   return <section className="rea-component-section" aria-label={editingComponent?'主组件设置':'实例设置'}>
     <div className="rea-component-heading"><ComponentIcon size={15}/><strong>{def.props.name??def.props.id}</strong><span>{editingComponent?'主组件':'实例'}</span></div>
     {def.props.library&&<p className="rea-field-help">{def.props.library.name} · v{def.props.library.version} · 固定版本</p>}
-    <div className="rea-component-buttons">{!editingComponent&&<><Button onClick={()=>onEdit(key!)}>查看主组件</Button><Button disabled={!!nestedInstance} onClick={()=>instanceId&&onDetach(instanceId)}>分离实例</Button></>}{def.props.library&&<Button onClick={()=>onOpenSource(key!)}>打开库源文件</Button>}{instanceId&&<Button onClick={()=>safe(resetInstance)}><RotateCcw size={12}/>重置实例</Button>}</div>
-    {!editingComponent&&<Select label="切换组件" value={ip?.component} options={[...session.components].map(([value,d])=>({value,label:d.props.name??value}))} onChange={component=>safe(()=>instanceProps({component,values:undefined,variant:undefined,overrides:undefined}))}/>}
+    <div className="rea-component-buttons">{!editingComponent&&<><Button onClick={()=>onEdit(key!)}>查看主组件</Button><Button disabled={!!nestedInstance||instanceLocked} onClick={()=>instanceId&&onDetach(instanceId)}>分离实例</Button></>}{def.props.library&&<Button onClick={()=>onOpenSource(key!)}>打开库源文件</Button>}{instanceId&&<Button disabled={instanceLocked} onClick={()=>safe(resetInstance)}><RotateCcw size={12}/>重置实例</Button>}</div>
+    {!editingComponent&&<Select label="切换组件" value={ip?.component} disabled={instanceLocked} options={[...session.components].map(([value,d])=>({value,label:d.props.name??value}))} onChange={component=>safe(()=>chooseComponent(component))}/>}
     {editingComponent&&<label className="rea-component-label">组件名称<input className="rea-input" aria-label="组件名称" defaultValue={def.props.name??def.props.id} key={key+String(def.props.name)} disabled={!writable} onBlur={e=>{if(e.target.value.trim())onTransaction(editComponentDefinition(session,key!,{name:e.target.value.trim()}));}}/></label>}
     <div className="rea-component-subheading"><strong>组件属性</strong>{writable&&<IconButton label="新增组件属性" onClick={()=>setPropertyDialog(true)}><Plus size={13}/></IconButton>}</div>
-    {Object.entries(def.props.parameters??{}).map(([name,p])=><div key={name} className="rea-component-property">{control(name,p,editingComponent?p.default:ip?.values?.[name]??p.default,value=>safe(()=>{if(editingComponent)parameterDefault(name,p,value);else setValue(name,value);}))}{instanceId&&Object.hasOwn(ip?.values??{},name)&&<IconButton label={`重置 ${p.name??name}`} onClick={()=>{const values={...ip?.values};delete values[name];instanceProps({values});}}><RotateCcw size={12}/></IconButton>}{writable&&<IconButton label={`删除属性 ${p.name??name}`} onClick={()=>safe(()=>{const parameters={...def.props.parameters};delete parameters[name];const next=mapTree(root!,n=>{if((n.props as {binding?:string}).binding===name)return cloneElement(n,{binding:undefined,children:String(p.default??'')} as never);const bindings=Object.fromEntries(Object.entries(n.props.bindings??{}).filter(([,v])=>v!==name));return cloneElement(n,{bindings:Object.keys(bindings).length?bindings:undefined});});onTransaction(editComponentDefinition(session,key!,{parameters,children:next}));})}><Trash2 size={12}/></IconButton>}</div>)}
+    {Object.entries(def.props.parameters??{}).map(([name,p])=><div key={name} className="rea-component-property">{control(name,p,editingComponent?p.default:ip?.values?.[name]??p.default,value=>safe(()=>{if(editingComponent)parameterDefault(name,p,value);else setValue(name,value);}))}{instanceId&&(!p.required||p.default!==undefined)&&Object.hasOwn(ip?.values??{},name)&&<IconButton disabled={instanceLocked} label={`重置 ${p.name??name}`} onClick={()=>{const values={...ip?.values};delete values[name];instanceProps({values});}}><RotateCcw size={12}/></IconButton>}{writable&&<IconButton label={`删除属性 ${p.name??name}`} onClick={()=>safe(()=>{const parameters={...def.props.parameters};delete parameters[name];const next=mapTree(root!,n=>{if((n.props as {binding?:string}).binding===name)return cloneElement(n,{binding:undefined,children:String(p.default??'')} as never);const bindings=Object.fromEntries(Object.entries(n.props.bindings??{}).filter(([,v])=>v!==name));return cloneElement(n,{bindings:Object.keys(bindings).length?bindings:undefined});});onTransaction(editComponentDefinition(session,key!,{parameters,children:next}));})}><Trash2 size={12}/></IconButton>}</div>)}
     {!Object.keys(def.props.parameters??{}).length&&<p className="rea-field-help">在主组件中选中图层，可暴露文字、显示、尺寸或嵌套属性。</p>}
     <div className="rea-component-subheading"><strong>变体</strong>{writable&&<IconButton label="新增变体" onClick={()=>setVariantDialog(true)}><Plus size={13}/></IconButton>}</div>
-    {instanceId&&(def.props.variants?.length??0)>0&&<Select label="选择变体" value={def.props.variants?.find(v=>JSON.stringify(Object.entries(v.axes).sort())===JSON.stringify(Object.entries(ip?.variant??{}).sort()))?.name??''} options={[{value:'',label:'基础组件'},...(def.props.variants??[]).map(v=>({value:v.name,label:`${v.name} · ${Object.entries(v.axes).map(([k,v])=>`${k}=${v}`).join('，')}`}))]} onChange={name=>instanceProps({variant:def.props.variants?.find(v=>v.name===name)?.axes??undefined})}/>}
+    {instanceId&&(def.props.variants?.length??0)>0&&<Select label="选择变体" disabled={instanceLocked} value={def.props.variants?.find(v=>JSON.stringify(Object.entries(v.axes).sort())===JSON.stringify(Object.entries(ip?.variant??{}).sort()))?.name??''} options={[{value:'',label:'基础组件'},...(def.props.variants??[]).map(v=>({value:v.name,label:`${v.name} · ${Object.entries(v.axes).map(([k,v])=>`${k}=${v}`).join('，')}`}))]} onChange={name=>setVariant(def.props.variants?.find(v=>v.name===name)?.axes)}/>}
     {writable&&(def.props.variants??[]).map((v,i)=><div className="rea-component-row" key={v.name}><div><strong>{v.name}</strong><small>{Object.entries(v.axes).map(([k,v])=>`${k}：${v}`).join(' · ')}</small></div><Button onClick={()=>safe(()=>onTransaction(editComponentDefinition(session,key!,{variants:def.props.variants!.map((old,j)=>j===i?{...old,overrides:snapshot(root!)}:old)})))}>更新外观</Button><IconButton label={`删除变体 ${v.name}`} onClick={()=>safe(()=>onTransaction(editComponentDefinition(session,key!,{variants:def.props.variants!.filter((_,j)=>j!==i)})))}><Trash2 size={12}/></IconButton></div>)}
-    {instanceId&&(def.props.variants?.length??0)>0&&Object.keys(def.props.variants![0].axes).map(axis=>{const value=ip?.variant?.[axis]??'',values=[...new Set(def.props.variants!.map(v=>v.axes[axis]))];return <Select key={axis} label={axis} value={value} options={[{value:'',label:'基础值'},...values.map(value=>({value,label:value}))]} onChange={value=>{if(!value){instanceProps({variant:undefined});return;}const axes={...(ip?.variant??def.props.variants![0].axes),[axis]:value};instanceProps({variant:axes});}}/>;})}
+    {instanceId&&(def.props.variants?.length??0)>0&&Object.keys(def.props.variants![0].axes).map(axis=>{const value=ip?.variant?.[axis]??'',values=[...new Set(def.props.variants!.map(v=>v.axes[axis]))];return <Select key={axis} label={axis} value={value} disabled={instanceLocked} options={[{value:'',label:'基础值'},...values.map(value=>({value,label:value}))]} onChange={value=>{const variants=def.props.variants!.filter(variant=>variant.axes[axis]===value);const matching=variants.find(variant=>Object.entries(ip?.variant??{}).every(([key,current])=>key===axis||variant.axes[key]===current));setVariant((matching??variants[0])?.axes);}}/>;})}
     <div className="rea-component-subheading"><strong>插槽</strong>{writable&&<IconButton label="将选中容器设为插槽" disabled={!selected||!['Frame','Group'].includes(selected.kind)||selected.id.includes('/')} onClick={()=>setSlotDialog(true)}><Plus size={13}/></IconButton>}</div>
     {writable&&selected?.kind==='Slot'&&<Button onClick={()=>setSlotDialog(true)}>编辑插槽</Button>}
     {instanceId&&<p className="rea-field-help">双击进入实例后，选择插槽即可添加内容。插槽外的结构由主组件维护。</p>}
     {instanceId&&!nestedInstance&&Children.toArray(ip?.children).filter(isValidElement).map(child=>{const p=child.props as {designId:string;slotId:string};return <div key={p.designId} className="rea-component-row"><span>已填充插槽</span><Button onClick={()=>onTransaction({label:'重置插槽',ops:[{type:'delete',pageId,id:p.designId}]})}>恢复默认内容</Button></div>;})}
-    {origin&&instanceId&&Object.entries(ip?.overrides?.[origin.target]??{}).flatMap(([kind,value])=>kind==='styles'||kind==='props'?Object.keys(value as object).map(property=>({key:kind==='props'?`props:${property}`:property,label:property})):[{key:kind,label:kind==='text'?'文字':kind}]).map(property=><div className="rea-component-row" key={property.key}><span>{property.label} 已覆盖</span><IconButton label={`重置覆盖 ${property.label}`} onClick={()=>safe(()=>onTransaction(resetOverride(session,pageId,instanceId,origin.target,property.key)))}><RotateCcw size={12}/></IconButton></div>)}
+    {overrideTarget&&instanceId&&Object.entries(ip?.overrides?.[overrideTarget]??{}).flatMap(([kind,value])=>kind==='styles'||kind==='props'?Object.keys(value as object).map(property=>({key:kind==='props'?`props:${property}`:property,label:property})):[{key:kind,label:kind==='text'?'文字':kind}]).map(property=><div className="rea-component-row" key={property.key}><span>{property.label} 已覆盖</span><IconButton label={`重置覆盖 ${property.label}`} disabled={instanceLocked} onClick={()=>safe(()=>onTransaction(resetOverride(session,pageId,instanceId,overrideTarget,property.key)))}><RotateCcw size={12}/></IconButton></div>)}
+    {pendingSwitch&&<Dialog title="切换组件实例" onClose={()=>setPendingSwitch(null)}>
+      <p className="rea-field-help">目标组件无法接收 {pendingSwitch.count} 个已填充插槽。继续会清除这些内容，可用撤销恢复。</p>
+      <div className="rea-dialog-actions"><Button onClick={()=>setPendingSwitch(null)}>取消</Button><Button onClick={()=>safe(()=>chooseComponent(pendingSwitch.component,true))}>切换组件</Button></div>
+    </Dialog>}
     {propertyDialog&&root&&<PropertyDialog session={session} def={def} targetId={selected&&!selected.id.includes('/')?selected.id:root.props.designId} onClose={()=>setPropertyDialog(false)} onApply={props=>safe(()=>{onTransaction(editComponentDefinition(session,key!,props));setPropertyDialog(false);})}/>}
     {variantDialog&&<VariantDialog onClose={()=>setVariantDialog(false)} onApply={(name,axes)=>safe(()=>{const variant:ComponentVariant={name,axes,overrides:snapshot(root!)};onTransaction(editComponentDefinition(session,key!,{variants:[...def.props.variants??[],variant]}));setVariantDialog(false);})}/>}
     {slotDialog&&selected&&<SlotDialog initial={selected.element.props as unknown as {name?:string;accepts?:string[]}} onClose={()=>setSlotDialog(false)} onApply={(name,accepts)=>safe(()=>{const target=sourceNode(root!,selected.id);if(!target)throw new Error('请选择主组件中的容器。');const next=mapTree(root!,n=>n.props.designId===selected.id?createElement(Slot,{...n.props,name,slotId:(n.props as {slotId?:string}).slotId??uid('slot'),accepts}):n);onTransaction(setComponentRoot(session,key!,next));setSlotDialog(false);})}/>}

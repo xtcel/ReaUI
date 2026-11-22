@@ -112,6 +112,10 @@ function chooseInBrowser(accept = IMAGE_ACCEPT, multiple = true): Promise<File[]
   });
 }
 
+export async function pickLocalFile(accept: string): Promise<File | undefined> {
+  return (await chooseInBrowser(accept, false))[0];
+}
+
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob), anchor = document.createElement('a');
   anchor.href = url; anchor.download = name; anchor.click();

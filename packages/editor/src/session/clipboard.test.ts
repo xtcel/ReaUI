@@ -7,6 +7,26 @@ it('centers cross-page fragments while preserving relative spacing and fresh ids
   const copy=preparePaste(data,{x:500,y:300}),parsed=parseFragment(copy.fragment),nodes=copy.ids.map(id=>parsed.page.nodes.get(id)!);
   expect(copy.ids).toHaveLength(2);expect(copy.ids).not.toContain('rect-aa');expect(fixedValue(nodes[0].element.props.className!,'left')).toBe(400);expect(fixedValue(nodes[1].element.props.className!,'left')).toBe(520);expect(fixedValue(nodes[0].element.props.className!,'top')).toBe(280);
 });
+
+it('carries font assets and remaps image fills in instance and variant overrides', async () => {
+  const { ALL_IMPORTS } = await import('@rea/document');
+  const { clipboardAssetPaths, rewriteClipboardAssets } = await import('./clipboard');
+  const font = 'rea-font-0123456789abcdef-woff2-54657374';
+  const image = 'assets/img-sample.png';
+  const data = {
+    version: 2 as const, documentId: 'doc_copy', pageId: 'home',
+    source: `<Instance designId="instance-one" component="card-main" overrides={{"card-root":{styles:{"background-image":"url(${image})"}}}}/>`,
+    components: `import { ${ALL_IMPORTS} } from '@rea/design'; export default <Components>
+      <Component id="card-main" designId="card-definition" variants={[{name:'图片',axes:{mode:'photo'},overrides:{"card-root":{styles:{"background-image":"url(${image})"}}}}]}>
+        <Frame designId="card-root"><Text designId="card-text" className="font-['${font}']">正文</Text></Frame>
+      </Component></Components>;`,
+  };
+  expect(clipboardAssetPaths(data)).toEqual([image, `assets/fonts/${font}.woff2`]);
+  const rewritten = rewriteClipboardAssets(data, new Map([[image, 'assets/paste/img-sample.png']]));
+  expect(rewritten.source).toContain('url(assets/paste/img-sample.png)');
+  expect(rewritten.components).toContain('url(assets/paste/img-sample.png)');
+  expect(clipboardAssetPaths(rewritten)).toEqual(['assets/paste/img-sample.png', `assets/fonts/${font}.woff2`]);
+});
 it('ignores untrusted metadata and refuses malformed, dynamic or remote clipboard content',()=>{
   expect(()=>readClipboard('{"version":2}', '')).toThrow();expect(()=>readClipboard('', '<Rect designId="rect-aa" style="x"/>')).toThrow();expect(()=>readClipboard('', '<Rect designId="rect-aa" className="bg-[url(https://bad.test)]"/>')).toThrow();
 });

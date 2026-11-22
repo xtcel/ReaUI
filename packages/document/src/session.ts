@@ -151,9 +151,24 @@ function applyInstanceOperation(parsed:ParsedPage,op:EditingOperation,catalog:Co
       patch.text=op.text;
     }else if(op.type==='set'){
       if(op.styles)patch.styles={...patch.styles,...op.styles};
-      if(op.props){if(Object.keys(op.props).some(k=>!['hidden','name','component','values','variant'].includes(k)&&op.props![k]!==undefined))throw new Error('实例内部只支持属性覆盖；结构和路径请编辑主组件。');patch.props={...patch.props,...Object.fromEntries(Object.entries(op.props).filter(([k,v])=>['hidden','name','component','values','variant'].includes(k)&&v!==undefined))};}
+      if (op.props) {
+        const allowed = ['hidden', 'name', 'component', 'values', 'variant'];
+        if (Object.keys(op.props).some(key => !allowed.includes(key))) throw new Error('实例内部只支持属性覆盖；结构和路径请编辑主组件。');
+        const props = { ...patch.props } as Record<string, unknown>;
+        if (op.props.component && op.props.component !== (resolved.nodes.get(op.id)?.element.props as InstanceProps).component) {
+          delete props.values;
+          delete props.variant;
+          for (const target of Object.keys(overrides)) if (target.startsWith(`${origin.target}/`)) delete overrides[target];
+        }
+        for (const [key, value] of Object.entries(op.props)) {
+          if (value === undefined) delete props[key];
+          else props[key] = value;
+        }
+        patch.props = Object.keys(props).length ? props : undefined;
+      }
     }else throw new Error('实例内部结构由主组件定义；请编辑主组件或插槽内容。');
-    overrides[origin.target]=patch;
+    if (patch.styles || patch.props || patch.text !== undefined) overrides[origin.target]=patch;
+    else delete overrides[origin.target];
     return applyPageOperation(parsed,{type:'set',pageId:op.pageId,id:instance.id,props:{overrides}});
   }
   if('parentId'in op&&op.parentId&&resolved.origins?.has(op.parentId)){
@@ -170,7 +185,7 @@ function applyInstanceOperation(parsed:ParsedPage,op:EditingOperation,catalog:Co
   if(op.type==='set'){
     const instance=parsed.page.nodes.get(op.id);
     if(instance?.kind==='Instance'&&op.styles){
-      const placement=new Set(['position-type','left','top','right','bottom','width','height','rotate','flex-size','self']),own:StylePatch={},inner:StylePatch={};
+      const placement=new Set(['position-type','left','top','right','bottom','width','height','rotate','flex-size','self','mix-blend-mode']),own:StylePatch={},inner:StylePatch={};
       for(const [key,value]of Object.entries(op.styles))(placement.has(key)?own:inner)[key as PropertyGroupKey]=value;
       const ip=instance.element.props as InstanceProps,def=catalog.get(ip.component)!;
       const rootId=(def.props.children as {props?:{designId?:string}})?.props?.designId;

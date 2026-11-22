@@ -4,7 +4,7 @@ import { patchClassNames, TailwindCompiler } from '@rea/tailwind';
 import type { StyleDiagnostic } from '@rea/tailwind';
 import { cssVariables } from '@rea/design-system';
 import type { DesignSystemPackage } from '@rea/design-system';
-import { inspectPage } from '@rea/design';
+import { fontAssetFromPath, inspectPage } from '@rea/design';
 import { PageRenderer } from './render';
 import { designPixelCss } from './designUnits';
 import type { PageRendererProps } from './render';
@@ -14,7 +14,27 @@ export function ShadowCanvas(props: PageRendererProps & { system?: DesignSystemP
   const [root, setRoot] = useState<ShadowRoot | null>(null);
   const [css, setCss] = useState('');
   const compiler = useRef<TailwindCompiler | null>(null);
+  const onReady = useRef(props.onReady);
+  onReady.current = props.onReady;
   useLayoutEffect(() => { if (host.current) setRoot(host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' })); }, []);
+  useEffect(() => {
+    const doc = host.current?.ownerDocument;
+    if (!doc?.fonts || typeof FontFace === 'undefined') return;
+    let active = true;
+    const faces: FontFace[] = [];
+    for (const [path, url] of Object.entries(props.assetUrls ?? {})) {
+      const font = fontAssetFromPath(path);
+      if (!font) continue;
+      const face = new FontFace(font.family, `url("${url}")`);
+      faces.push(face);
+      doc.fonts.add(face);
+      void face.load().then(() => { if (active) onReady.current?.(); }, () => doc.fonts.delete(face));
+    }
+    return () => {
+      active = false;
+      for (const face of faces) doc.fonts.delete(face);
+    };
+  }, [props.assetUrls]);
   useEffect(() => {
     let active = true;
     compiler.current ??= new TailwindCompiler();

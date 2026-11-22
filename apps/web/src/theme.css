@@ -311,6 +311,12 @@
 .rea-property-section h3 { font-size:12px; font-weight:600; }
 .rea-property-body { display:grid; gap:10px; padding-top:10px; }
 .rea-property-body > * { min-width:0; }
+.rea-paint-preview { height:26px; border:1px solid var(--rea-border); border-radius:4px; }
+.rea-paint-thumbnail { width:32px; height:32px; object-fit:cover; border:1px solid var(--rea-border); border-radius:4px; }
+.rea-paint-stop { display:grid; grid-template-columns:minmax(0,1fr) 58px 24px; gap:4px; align-items:center; }
+.rea-paint-stop > * { min-width:0; }
+.rea-paint-stop .rea-color-trigger { gap:4px; }
+.rea-paint-stop .rea-color-trigger > span:nth-child(2) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .rea-number-field { display:flex; min-width:0; height:30px; border:1px solid transparent; border-radius:4px; background:var(--rea-hover); align-items:center; }
 .rea-number-field:focus-within { border-color:var(--rea-accent); background:var(--rea-surface); }
 .rea-number-field:has(input:disabled) { opacity:.45; }

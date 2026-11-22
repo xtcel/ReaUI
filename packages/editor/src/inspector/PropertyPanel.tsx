@@ -2,14 +2,18 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, ChevronRight, Plus, Minus, Link, Unlink, RotateCw } from 'lucide-react';
 import type { IndexedNode, InspectedPage, VectorProps } from '@rea/design';
-import { textContent, isVectorKind } from '@rea/design';
+import { fontAssetFromFamily, fontAssetFromPath, textContent, isVectorKind } from '@rea/design';
 import type { PropertyGroupKey, PropertyInput, ShadowValue, SizeMode, StrokeValue, TextSizing } from '@rea/tailwind';
-import { formatShadows, parseShadows, propertyNumber, readProperty, readStroke, sizeModePatch, strokePatch, readTextSizing, textSizingPatch } from '@rea/tailwind';
+import { BLEND_MODES, formatShadows, parseShadows, propertyNumber, readProperty, readStroke, sizeModePatch, strokePatch, readTextSizing, textSizingPatch } from '@rea/tailwind';
 import type { StylePatch, Transaction } from '@rea/document';
 import { ColorField, IconButton, NumberField, Segmented, Select } from '../ui';
 import type { ColorValue } from '../ui';
 import { alignmentReason, alignmentTransaction, bounds, fieldDescriptor, fieldTransaction, layoutTransaction, mergeField, nodeClass, nodeRect, placementRect, numericTransaction, textFieldPresentation, otherStyles, sectionVisibility, stylesTransaction } from './model';
 import type { Alignment, Measurements } from './model';
+import { FillEditor } from './FillEditor';
+import type { EditableFill } from './fill';
+const blendLabels = ['正常', '正片叠底', '滤色', '叠加', '变暗', '变亮', '颜色减淡', '颜色加深', '强光', '柔光', '差值', '排除', '色相', '饱和度', '颜色', '明度', '线性减淡'];
+const systemFonts = ['system-ui', 'Inter', 'Noto Sans SC', 'serif', 'monospace'];
 const collapsed=new Set<string>(['其他样式']);
 function PropertySection({title,children,action}:{title:string;children:ReactNode;action?:ReactNode}) {const [closed,setClosed]=useState(collapsed.has(title));return <section className="rea-property-section"><header><button type="button" aria-expanded={!closed} onClick={()=>{if(closed)collapsed.delete(title);else collapsed.add(title);setClosed(!closed);}}>{closed?<ChevronRight size={12}/>:<ChevronDown size={12}/>}<h3>{title}</h3></button>{action}</header>{!closed&&<div className="rea-property-body">{children}</div>}</section>;}
 const options=(pairs:readonly (readonly [string,string])[])=>pairs.map(([value,label])=>({value,label}));
@@ -20,15 +24,14 @@ const presets=[
   ['桌面','MacBook Air 13',1280,832],['桌面','Desktop 1440×900',1440,900],['桌面','Desktop 1920×1080',1920,1080],
   ['纸张','A4',794,1123],['纸张','A5',559,794],['纸张','Letter',816,1056],
 ] as const;
-const colorGroup=(n:IndexedNode):PropertyGroupKey=>n.kind==='Text'?'text-color':isVectorKind(n.kind)?'fill':'bg';
 const num=(n:IndexedNode,key:PropertyGroupKey,fallback=0)=>propertyNumber(readProperty(nodeClass(n),key))??fallback;
 const textNodes=(n:IndexedNode)=>n.kind==='Text';
 const defaultStroke:StrokeValue={width:1,color:{hex:'#000000'},position:'inside',style:'solid'};
 const defaultShadow=(inset:boolean):ShadowValue=>({inset,x:0,y:4,blur:12,spread:0,color:'rgba(0,0,0,0.25)'});
 function same<T>(values:readonly T[]):T|'mixed'|undefined{return !values.length?undefined:values.every(v=>JSON.stringify(v)===JSON.stringify(values[0]))?values[0]:'mixed';}
-export function PropertyPanel({nodes,page,measurements,onTransaction,onPreview,onCreateBoard,onEditVector,onReplaceImage}:{nodes:readonly IndexedNode[];page:InspectedPage;measurements:Measurements;onTransaction:(transaction:Transaction)=>unknown;onPreview:(transaction:Transaction|null)=>void;onCreateBoard:()=>void;onEditVector?:(id:string)=>void;onReplaceImage?:(id:string)=>void}) {
+export function PropertyPanel({nodes,page,measurements,onTransaction,onPreview,onCreateBoard,onEditVector,onReplaceImage,onImportFillImage,onImportFont,assetUrls}:{nodes:readonly IndexedNode[];page:InspectedPage;measurements:Measurements;onTransaction:(transaction:Transaction)=>unknown;onPreview:(transaction:Transaction|null)=>void;onCreateBoard:()=>void;onEditVector?:(id:string)=>void;onReplaceImage?:(id:string)=>void;onImportFillImage?:(nodes:readonly IndexedNode[])=>void;onImportFont?:(nodes:readonly IndexedNode[])=>void;assetUrls?:Readonly<Record<string,string>>}) {
   const [ratio,setRatio]=useState(false),[corners,setCorners]=useState(false),[paddingSides,setPaddingSides]=useState(false);
-  const [savedFills]=useState(()=>new Map<string,ColorValue>()),[savedEffects]=useState(()=>new Map<string,PropertyInput>());
+  const [savedFills]=useState(()=>new Map<string,EditableFill>()),[savedEffects]=useState(()=>new Map<string,PropertyInput>());
   const visibility=sectionVisibility(nodes,page),editable=nodes.filter(n=>!n.locked),disabled=!editable.length;
   const target=nodes[0],idKey=nodes.map(n=>n.id).sort().join(',');
   function commit(tx:Transaction,coalesce=true){if(tx.ops.length)onTransaction(coalesce?tx:{...tx,coalesceKey:undefined});}
@@ -49,10 +52,13 @@ export function PropertyPanel({nodes,page,measurements,onTransaction,onPreview,o
     return <NumberField label={label} value={value} min={min} disabled={!subset.some(n=>!n.locked)} onCommit={value=>commit(tx({value}))} onStep={delta=>commit(tx({delta}))} onPreviewStep={delta=>onPreview(delta===null?null:tx({delta}))}/>;
   }
   function textField(group:'font-family'|'leading',label:string,fallback:string) {
-    const value=merged(group,texts),presentation=textFieldPresentation(value,fallback);
+    const value=merged(group,texts),font = group==='font-family' && typeof value==='string' ? fontAssetFromFamily(value) : undefined;
+    const presentation=textFieldPresentation(font?.label??value,fallback);
     return <input className="rea-input" aria-label={label} list={group==='font-family'?'rea-fonts':undefined} key={`${idKey}:${group}:${String(value)}`} defaultValue={presentation.value} placeholder={presentation.placeholder} disabled={!texts.some(n=>!n.locked)} onKeyDown={e=>{e.stopPropagation();if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=presentation.value;e.currentTarget.blur();}}} onBlur={e=>{
       const next=e.target.value.trim();if(!next||next===presentation.value){e.target.value=presentation.value;return;}
-      if(group==='font-family'&&/^[\p{L}\p{N} _-]+$/u.test(next))write(group,next,textNodes);
+      const imported = group==='font-family' ? fonts.find(item=>item.label===next) : undefined;
+      if(imported)write(group,imported.family,textNodes);
+      else if(group==='font-family'&&/^[\p{L}\p{N} _-]+$/u.test(next))write(group,next,textNodes);
       else if(group==='leading'&&/^\d+(\.\d+)?px$/.test(next)&&parseFloat(next)>0)write(group,next,textNodes);
       else if(group==='leading'&&Number.isFinite(Number(next))&&Number(next)>0)write(group,Number(next),textNodes);
       else e.target.value=presentation.value;
@@ -60,11 +66,23 @@ export function PropertyPanel({nodes,page,measurements,onTransaction,onPreview,o
   }
   function select(group:PropertyGroupKey,label:string,pairs:readonly (readonly [string,string])[],fallback?:string,subset:readonly IndexedNode[]=nodes){const value=merged(group,subset);return <Select label={label} value={typeof value==='string'&&value!=='mixed'&&value!=='conflict'?value:value===undefined?fallback:undefined} options={options(pairs)} disabled={!subset.some(n=>!n.locked)} onChange={v=>commit(fieldTransaction(subset,fieldDescriptor(group),v))}/>;}
   function segmented(group:PropertyGroupKey,label:string,pairs:readonly (readonly [string,string])[],fallback?:string,subset:readonly IndexedNode[]=nodes){const value=merged(group,subset);return <Segmented label={label} value={typeof value==='string'&&value!=='mixed'&&value!=='conflict'?value:value===undefined?fallback:undefined} options={options(pairs)} disabled={!subset.some(n=>!n.locked)} onChange={v=>commit(fieldTransaction(subset,fieldDescriptor(group),v))}/>;}
-  const fills=nodes.length?nodes:[page.nodes.get(page.source.props.designId)!];
-  const fillValues=fills.map(n=>{const v=readProperty(nodeClass(n),colorGroup(n));return v&&typeof v==='object'&&'hex' in v?{hex:v.hex,opacity:v.opacity??100}:{hex:'#FFFFFF',opacity:100};});
-  const fillValue=same(fillValues),fillConflict=fills.some(n=>readProperty(nodeClass(n),colorGroup(n))==='conflict');
-  function fill(value:ColorValue,preview=false){const tx=stylesTransaction(fills,'fill',n=>({[colorGroup(n)]:value}));if(preview)onPreview(tx);else commit(tx);}
-  if(!nodes.length)return <div className="rea-property-panel"><PropertySection title="页面背景"><ColorField label="页面背景" value={fillValues[0]} disabled={fills[0].locked} onCommit={v=>fill(v)} onPreview={v=>v?fill(v,true):onPreview(null)}/><p className="rea-field-help">页面是无限画布，可以放置画框或直接绘制图层。</p><button className="rea-button w-full" type="button" onClick={onCreateBoard}><Plus size={14}/>新增画框</button></PropertySection></div>;
+  if(!nodes.length){
+    const root = page.nodes.get(page.source.props.designId)!;
+    const value = readProperty(nodeClass(root), 'bg');
+    const background = value && typeof value==='object' && 'hex' in value ? value : { hex: '#FFFFFF' };
+    const change = (color:ColorValue,preview=false) => patch('页面背景',()=>({bg:color}),[root],preview);
+    return <div className="rea-property-panel"><PropertySection title="页面背景"><ColorField label="页面背景" value={background} disabled={root.locked} onCommit={v=>change(v)} onPreview={v=>v?change(v,true):onPreview(null)}/><p className="rea-field-help">页面是无限画布，可以放置画框或直接绘制图层。</p><button className="rea-button w-full" type="button" onClick={onCreateBoard}><Plus size={14}/>新增画框</button></PropertySection></div>;
+  }
+  const fills = [...new Map(nodes.map(node=>{
+    let visual = node;
+    while(visual.kind==='Instance' && visual.children.length) {
+      const child=page.nodes.get(visual.children[0]);
+      if(!child)break;
+      visual=child;
+    }
+    return [visual.id,visual] as const;
+  })).values()];
+  const fonts = Object.keys(assetUrls??{}).flatMap(path=>fontAssetFromPath(path)??[]).sort((a,b)=>a.label.localeCompare(b.label));
   const box=bounds(nodes.map(n=>placementRect(n,page,measurements))),hasFlow=nodes.some(n=>n.position!=='absolute');
   function position(group:'left'|'top',label:string){const axis=group==='left'?'x':'y';const value=nodes.length>1?box[axis]:num(target,group);
     function tx(v:number){const delta=v-value;return stylesTransaction(nodes,group,n=>({[group]:num(n,group)+delta}));}
@@ -113,7 +131,7 @@ export function PropertyPanel({nodes,page,measurements,onTransaction,onPreview,o
       {enabledLayout&&<>{segmented('flex-direction','布局方向',[['row','横向'],['col','纵向']],'row',frames)}<label className="rea-toggle"><input type="checkbox" aria-label="换行" checked={frames.every(n=>readProperty(nodeClass(n),'flex-wrap')==='wrap')} disabled={disabled} onChange={e=>patch('wrap',()=>({'flex-wrap':e.target.checked?'wrap':null}),frames)}/>换行</label>{number('gap','间距',{min:0,subset:frames})}<div className="flex gap-2">{!paddingSides&&number('padding','内边距',{min:0,subset:frames})}<button className="rea-button ml-auto" type="button" aria-expanded={paddingSides} onClick={()=>setPaddingSides(!paddingSides)}>{paddingSides?'统一内边距':'四边内边距'}</button></div>{paddingSides&&<div className="grid grid-cols-2 gap-2">{(['padding-top','padding-right','padding-bottom','padding-left'] as const).map((group,i)=>number(group,['上','右','下','左'][i],{min:0,subset:frames,fallback:num(frames[0],'padding')}))}</div>}
       <div className="rea-alignment-grid" role="group" aria-label="布局对齐">{['start','center','end'].flatMap((vertical,y)=>['start','center','end'].map((horizontal,x)=>{const row=direction!=='col',items=row?vertical:horizontal,justify=row?horizontal:vertical,selected=frames.every(n=>(readProperty(nodeClass(n),'items')??'stretch')===items&&(readProperty(nodeClass(n),'justify')??'start')===justify);return <button type="button" key={`${x}${y}`} aria-label={`${['上','中','下'][y]}${['左','中','右'][x]}对齐`} aria-pressed={selected} disabled={disabled} onClick={()=>patch('layout-align',()=>({items,justify}),frames)}><span/></button>;}))}</div></>}
     </PropertySection>}
-    <PropertySection title="图层">{number('opacity','透明度 %',{min:0,max:100,scale:100,fallback:1})}<label className="rea-toggle"><input type="checkbox" aria-label="显示图层" checked={nodes.every(n=>!n.element.props.hidden)} disabled={disabled} onChange={e=>commit({label:'显示 / 隐藏图层',ops:editable.map(n=>({type:'set',pageId:page.id,id:n.id,props:{hidden:!e.target.checked}}))},false)}/>显示图层</label></PropertySection>
+    <PropertySection title="图层">{number('opacity','透明度 %',{min:0,max:100,scale:100,fallback:1})}{select('mix-blend-mode','混合模式',BLEND_MODES.map((mode,index)=>[mode,blendLabels[index]] as const),'normal')}<label className="rea-toggle"><input type="checkbox" aria-label="显示图层" checked={nodes.every(n=>!n.element.props.hidden)} disabled={disabled} onChange={e=>commit({label:'显示 / 隐藏图层',ops:editable.map(n=>({type:'set',pageId:page.id,id:n.id,props:{hidden:!e.target.checked}}))},false)}/>显示图层</label></PropertySection>
     {nodes.length===1&&target.kind==='Vector'&&!(target.element.props as unknown as VectorProps).path&&<PropertySection title="矢量路径">{(['d','viewBox'] as const).map(property=>{
       const value=(target.element.props as unknown as VectorProps)[property]??'',label=property==='d'?'SVG 路径':'SVG 视图框';
       return <label className="rea-select-label flex-col! items-stretch!" key={`${target.id}:${property}:${value}`}>{label}<textarea className="rea-input min-w-0 resize-y font-mono text-xs" aria-label={label} rows={property==='d'?4:2} defaultValue={value} disabled={target.locked} onKeyDown={event=>{
@@ -121,11 +139,16 @@ export function PropertyPanel({nodes,page,measurements,onTransaction,onPreview,o
         if((event.metaKey||event.ctrlKey)&&event.key==='Enter')event.currentTarget.blur();
       }} onBlur={event=>{const next=event.currentTarget.value.trim();if(next!==value)commit({label:`修改${label}`,ops:[{type:'set',pageId:page.id,id:target.id,props:{[property]:next}}]},false);}}/></label>;
     })}<p className="rea-field-help">修改路径或视图框后移开焦点提交；Esc 还原。</p></PropertySection>}
-    <PropertySection title={nodes.every(textNodes)?'文字颜色':'填充'}><ColorField label={nodes.every(textNodes)?'文字颜色':'填充颜色'} value={fillValue==='mixed'?fillValues[0]:fillValue} mixed={fillValue==='mixed'} conflict={fillConflict} disabled={disabled} onCommit={v=>fill(v)} onPreview={v=>v?fill(v,true):onPreview(null)}/>{!nodes.every(textNodes)&&<label className="rea-toggle"><input type="checkbox" aria-label="显示填充" checked={fills.filter(n=>n.kind!=='Text').every(n=>(readProperty(nodeClass(n),colorGroup(n)) as ColorValue)?.hex!=='transparent')} disabled={disabled} onChange={e=>{const enabled=e.target.checked;patch('fill-visible',n=>{if(n.kind==='Text')return{};const key=colorGroup(n),value=readProperty(nodeClass(n),key);if(!enabled&&value&&typeof value==='object'&&'hex' in value)savedFills.set(n.id,value);return{[key]:enabled?savedFills.get(n.id)??'#FFFFFF':'transparent'};});}}/>显示填充</label>}</PropertySection>
+    <PropertySection title={fills.every(textNodes)?'文字颜色':'填充'}>
+      <FillEditor nodes={fills} assetUrls={assetUrls} savedFills={savedFills}
+        onChange={(styles,preview)=>patch('填充',styles,fills,preview)} onCancelPreview={()=>onPreview(null)}
+        onPickImage={onImportFillImage ? ()=>onImportFillImage(fills) : undefined}/>
+    </PropertySection>
     {visibility.appearance&&<PropertySection title="描边" action={<IconButton label={hasStroke?'移除描边':'添加描边'} disabled={disabled} onClick={()=>patch('stroke',n=>strokePatch(hasStroke?null:defaultStroke,isVectorKind(n.kind)),shapes)}>{hasStroke?<Minus size={13}/>:<Plus size={13}/>}</IconButton>}>{hasStroke?<><ColorField label="描边颜色" value={strokeValue.color} mixed={strokeColorMixed} disabled={disabled} onCommit={v=>updateStroke({color:v})} onPreview={v=>v?updateStroke({color:v},true):onPreview(null)}/>{compositeNumber('描边粗细','stroke:width',n=>readStroke(nodeClass(n),isVectorKind(n.kind))?.width??defaultStroke.width,(n,width)=>strokePatch({...readStroke(nodeClass(n),isVectorKind(n.kind))??defaultStroke,width},isVectorKind(n.kind)),shapes,0)}{shapes.some(n=>!isVectorKind(n.kind))&&<Select label="描边位置" value={strokePosition==='mixed'?undefined:strokePosition} options={options([['inside','内'],['center','居中'],['outside','外']])} disabled={disabled} onChange={position=>updateStroke({position:position as StrokeValue['position']})}/>}<Select label="描边样式" value={strokeStyle==='mixed'?undefined:strokeStyle} options={options([['solid','实线'],['dashed','虚线'],['dotted','点线']])} disabled={disabled||shapes.every(n=>isVectorKind(n.kind))} onChange={style=>updateStroke({style:style as StrokeValue['style']})}/></>:<p className="rea-field-help">添加一个描边</p>}</PropertySection>}
     {visibility.appearance&&<PropertySection title="效果">{shapes.some(n=>shadowList(n)===undefined)&&<p className="rea-field-help">已有阴影无法安全解析，请在检查标签中查看。</p>}{shadowSection(false)}{shadowSection(true)}{(['blur','backdrop-blur'] as const).map(group=>{const title=group==='blur'?'图层模糊':'背景模糊',exists=shapes.some(n=>readProperty(nodeClass(n),group)!==undefined),saved=shapes.some(n=>savedEffects.has(`${n.id}:${group}`));return <div className="rea-effect" key={group}><div className="flex items-center gap-2"><span className="flex-1 text-xs">{title}</span><label className="rea-toggle"><input type="checkbox" aria-label={`显示${title}`} checked={exists} disabled={disabled||(!exists&&!saved)} onChange={e=>{const enabled=e.target.checked;patch(group,n=>{const key=`${n.id}:${group}`;if(!enabled)savedEffects.set(key,num(n,group));return{[group]:enabled?savedEffects.get(key)??8:null};},shapes);}}/>显示</label><IconButton label={exists?`移除${title}`:`添加${title}`} disabled={disabled} onClick={()=>patch(group,()=>({[group]:exists?null:8}),shapes)}>{exists?<Minus size={13}/>:<Plus size={13}/>}</IconButton></div>{exists&&number(group,`${title}半径`,{min:0,subset:shapes})}</div>;})}</PropertySection>}
     {visibility.text&&<PropertySection title="文字">{texts.length===1&&<textarea className="rea-input min-h-20 resize-y" aria-label="文本内容" key={`${texts[0].id}:${textContent(texts[0].element.props.children)}`} defaultValue={textContent(texts[0].element.props.children)} disabled={texts[0].locked} onBlur={e=>{if(e.target.value!==textContent(texts[0].element.props.children))commit({label:'修改文字',ops:[{type:'text',pageId:page.id,id:texts[0].id,text:e.target.value}]},false);}}/>}
-      <label className="rea-select-label">字体{textField('font-family','字体','system-ui')}<datalist id="rea-fonts">{['system-ui','Inter','Noto Sans SC','serif','monospace'].map(v=><option key={v} value={v}/>)}</datalist></label>
+      <label className="rea-select-label">字体{textField('font-family','字体','system-ui')}<datalist id="rea-fonts">{[...new Set([...systemFonts,...fonts.map(font=>font.label)])].map(v=><option key={v} value={v}/>)}</datalist></label>
+      {onImportFont&&<button className="rea-button w-full" type="button" disabled={!texts.some(n=>!n.locked)} onClick={()=>onImportFont(texts)}>导入字体…</button>}
       <Select label="字重" value={String(propertyNumber(merged('font-weight',texts))??(merged('font-weight',texts)==='mixed'?'':400))} options={[100,200,300,400,500,600,700,800,900].map(n=>({value:String(n),label:String(n)}))} disabled={!texts.some(n=>!n.locked)} onChange={v=>write('font-weight',Number(v),textNodes)}/>
       <div className="grid grid-cols-2 gap-2">{number('text-size','字号',{min:1,fallback:16,subset:texts})}{number('tracking','字间距 em',{subset:texts})}</div>
       <label className="rea-select-label">行高{textField('leading','行高','1.5')}</label>

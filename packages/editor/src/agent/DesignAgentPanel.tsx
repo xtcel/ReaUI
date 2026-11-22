@@ -54,7 +54,7 @@ function SessionMenu({ anchor, store, onSelect, onDelete, onNew, onClose }: {
     return () => { document.removeEventListener('pointerdown', outside); window.removeEventListener('resize', onClose); };
   }, [anchor, onClose]);
   const sessions = [...store.sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return createPortal(<div ref={ref} role="menu" aria-label="AI 会话" className="rea-agent-sessions" style={{ left: position.left, top: position.top, visibility: position.ready ? 'visible' : 'hidden' }} onKeyDown={event => {
+  return createPortal(<div ref={ref} role="menu" aria-label="Agent 会话" className="rea-agent-sessions" style={{ left: position.left, top: position.top, visibility: position.ready ? 'visible' : 'hidden' }} onKeyDown={event => {
     if (event.key === 'Escape' || event.key === 'Tab') { event.preventDefault(); event.stopPropagation(); onClose(); }
   }}>
     <div className="rea-agent-sessions-list">{sessions.map(session => <div key={session.id} className={`rea-agent-session-row ${session.id === store.activeId ? 'is-active' : ''}`}>
@@ -288,9 +288,9 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
     [pinnedSystem, model.current],
   );
   const sessionsHint = store && store.sessions.length > 1 ? ` · ${store.sessions.length} 个会话` : '';
-  return <section className="rea-agent-panel" aria-label="AI 设计会话">
+  return <section className="rea-agent-panel" aria-label="Agent 设计会话">
     <header className="rea-agent-heading"><SquareTerminal size={16} /><strong>设计 Agent</strong>
-      <button ref={sessionButton} type="button" className="rea-agent-session-button" disabled={!loaded || busy} aria-haspopup="menu" aria-expanded={sessionMenu} title={`切换 AI 会话${sessionsHint}`} onClick={() => setSessionMenu(value => !value)}>
+      <button ref={sessionButton} type="button" className="rea-agent-session-button" disabled={!loaded || busy} aria-haspopup="menu" aria-expanded={sessionMenu} title={`切换 Agent 会话${sessionsHint}`} onClick={() => setSessionMenu(value => !value)}>
         <span>{session?.title ?? '会话'}</span><ChevronDown size={12} />
       </button>
     </header>

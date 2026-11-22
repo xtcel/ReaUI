@@ -1,9 +1,9 @@
 import { cloneElement, createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Frame as FrameIcon, Hand, Home, Layers, MousePointer2, PanelRight, Square, Circle, Type, Undo2, Redo2, Menu as MenuIcon, X, Minus, MoveUpRight, Triangle, Star, Hexagon, PenTool, Pencil, ImagePlus } from 'lucide-react';
+import { ChevronDown, Frame as FrameIcon, Hand, Home, Layers, MousePointer2, PanelRight, Sparkles, Square, Circle, Type, Undo2, Redo2, Menu as MenuIcon, X, Minus, MoveUpRight, Triangle, Star, Hexagon, PenTool, Pencil, ImagePlus } from 'lucide-react';
 import type { Rect } from '@rea/geometry';
 import type { ReactNode } from 'react';
-import { importSvg, inspectPage, Text } from '@rea/design';
-import { EDITOR_GUIDES_FILE, sourceElement, extractComponent, detachInstance, placementStyles } from '@rea/document';
+import { fontAssetFromPath, importSvg, inspectPage, Text } from '@rea/design';
+import { EDITOR_GUIDES_FILE, sourceElement, extractComponent, detachInstance, initialInstanceValues, parseCatalog, placementStyles } from '@rea/document';
 import type { SourceOperation, Transaction, StylePatch, DocumentSession } from '@rea/document';
 import type { PathData, LineProps } from '@rea/design';
 import type { IndexedNode } from '@rea/design';
@@ -20,6 +20,7 @@ import type { RulerZone } from './components/rulerGesture';
 import { useViewPreferences } from './session/viewPreferences';
 import { useTheme } from './session/theme';
 import { layoutTransaction } from './inspector/model';
+import { fillPatch, readFill, supportsPaint } from './inspector/fill';
 import { usePropertyPanel } from './inspector/usePropertyPanel';
 import { Inspector } from './components/Inspector';
 import { InspectPanel } from './components/InspectPanel';
@@ -35,10 +36,12 @@ import type { SelectionMode, SelectionState } from './session/selection';
 import { copyFragment, FRAGMENT_MIME, preparePaste, readClipboard, rewriteClipboardAssets, clipboardAssetPaths } from './session/clipboard';
 import type { ClipboardFragment } from './session/clipboard';
 import { fitWithin, imageLayerFragment, layerName, prepareImage } from './session/images';
+import { FONT_ACCEPT, prepareFont } from './session/fonts';
 import type { PreparedImage } from './session/images';
 import { describeIssues, isSvgFile, svgLayerFragment } from './session/svgImport';
-import { pickDocumentFile, pickImageFiles, saveFile } from './platform';
+import { pickDocumentFile, pickImageFiles, pickLocalFile, saveFile } from './platform';
 import { bindSaveShortcut } from './session/saveShortcut';
+import { rightTabAfterSelection } from './session/panelTabs';
 import { ComponentAssets } from './components/ComponentAssets';
 import { ExportDialog } from './components/ExportDialog';
 import { ExportPanel } from './inspector/ExportPanel';
@@ -63,18 +66,28 @@ export function EditorWorkspace({ model, onHome, agent, onEditSystem, systemChoi
 }
 function DocumentEditor({ model, current, onHome, agent, onEditSystem, systemChoices }: { model: DocumentModel; current: DocumentSession; onHome?: () => void; agent?: (context: AgentCanvasContext) => ReactNode; onEditSystem?: () => void; systemChoices?: import('@rea/design-system').SystemDraft[] }) {
   const pages = [...current.pages.values()].map(parsed => parsed.page);
-  const [pageId, setPageId] = useState(pages[0].id), [selection, setSelection] = useState<SelectionState>(() => emptySelection(pages[0].id));
+  const [pageId, setPageId] = useState(pages[0].id), [selection, setSelectionState] = useState<SelectionState>(() => emptySelection(pages[0].id));
   const [renameRequest, setRenameRequest] = useState<{ id: string; serial: number } | null>(null);
-  const [editingComponent,setEditingComponent]=useState<string|null>(null),[leftTab,setLeftTab]=useState(agent ? 'agent' : 'layers'),[createComponentDialog,setCreateComponentDialog]=useState(false),[componentName,setComponentName]=useState('新组件');
+  const [editingComponent,setEditingComponent]=useState<string|null>(null),[leftTab,setLeftTab]=useState('layers'),[createComponentDialog,setCreateComponentDialog]=useState(false),[componentName,setComponentName]=useState('新组件');
   const canvas = useRef<CanvasApi | null>(null);
   const sessionRef=useRef(current);sessionRef.current=current;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [textDraft, setTextDraft] = useState<{ id: string; parentId: string; className: string } | null>(null);
   const [tool, setTool] = useState<EditorTool>('select'), [shape, setShape] = useState<EditorTool>('rectangle');
   const [viewCommand, setViewCommand] = useState<{ type: ViewCommand; serial: number }>({ type: 'fit', serial: 0 });
-  const [zoom, setZoom] = useState(100), [panel, setPanel] = useState<'layers' | 'inspector' | null>(() => agent && window.innerWidth < 900 ? 'layers' : null);
+  const [zoom, setZoom] = useState(100), [panel, setPanel] = useState<'layers' | 'inspector' | null>(null);
   const [showDocuments, setShowDocuments] = useState(false), [shortcuts, setShortcuts] = useState(false), [renaming, setRenaming] = useState(false), [showSystem, setShowSystem] = useState(false), [exportOpen, setExportOpen] = useState(false);
-  const [tab, setTab] = useState('design');
+  // 右栏承载「Agent / 设计 / 检查」；有 Agent 时默认停在 Agent，与首页的生成入口保持一致。
+  const [rightTab, setRightTab] = useState(agent ? 'agent' : 'design');
+  // 选中图层即进入编辑：右栏从 Agent 让位给设计面板。Agent 面板里的「在画布中定位」只是带用户看结果，
+  // 不该把对话挤出视野，所以用 ref 跳过那一次自动切换。
+  const agentFocus = useRef(false);
+  function setSelection(next: SelectionState) {
+    const fromAgent = agentFocus.current;
+    agentFocus.current = false;
+    setSelectionState(next);
+    setRightTab(current => rightTabAfterSelection(current, next.ids.length, fromAgent));
+  }
   // Sketch selects the outermost layer in the current scope; double-click drills one level in.
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('hierarchy');
   const [agentRefs, setAgentRefs] = useState<AgentRef[]>([]);
@@ -140,7 +153,22 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
   useEffect(()=>{void model.storage.getMeta<{documentId:string}>('editor-open-assets').then(request=>{if(request?.documentId===current.manifest.id){setLeftTab('assets');void model.storage.setMeta('editor-open-assets',null);}}).catch(()=>{});},[current.manifest.id]);
   function createComponent(){if(!selectedIds.length){model.setNotice('请先选择需要复用的图层。');return;}setComponentName(selected?.name??'新组件');setCreateComponentDialog(true);}
   function confirmComponent(){try{const ids=selectionRoots(page,selectedIds),bounds=Object.fromEntries(ids.map(id=>[id,canvas.current?.localBox(id)]).filter((entry):entry is [string,Rect]=>!!entry[1])),result=extractComponent(current,page.id,ids,componentName,bounds);if(commit(result.transaction,[result.instanceId])){setCreateComponentDialog(false);setLeftTab('assets');}}catch(error){model.setNotice(String(error));}}
-  function insertComponent(key:string,ops:SourceOperation[]=[]){const center=canvas.current?.viewportCenter()??{x:80,y:80};const parentId=selected&&isContainer(selected)&&selected.kind!=='Instance'&&!selected.locked?selected.id:page.source.props.designId;const p=parentId===page.source.props.designId?center:canvas.current?.pointInParent(center,parentId)??center,id=newId('instance');commit({label:'插入组件实例',ops:[...ops,{type:'insert',pageId:page.id,parentId,fragment:sourceElement('Instance',{designId:id,component:key,name:current.components.get(key)?.props.name??'组件实例',className:patchClassNames('',{'position-type':'absolute',left:p.x-80,top:p.y-24})})}]},[id]);}
+  function insertComponent(key: string, ops: SourceOperation[] = []) {
+    try {
+      const catalog = ops.find(operation => operation.type === 'catalog');
+      const definition = (catalog ? parseCatalog(catalog.source) : current.components).get(key);
+      if (!definition) throw new Error('组件不存在。');
+      const center = canvas.current?.viewportCenter() ?? { x: 80, y: 80 };
+      const parentId = selected && isContainer(selected) && selected.kind !== 'Instance' && !selected.locked ? selected.id : page.source.props.designId;
+      const position = parentId === page.source.props.designId ? center : canvas.current?.pointInParent(center, parentId) ?? center;
+      const id = newId('instance');
+      const fragment = sourceElement('Instance', {
+        designId: id, component: key, name: definition.props.name ?? '组件实例', values: initialInstanceValues(definition),
+        className: patchClassNames('', { 'position-type': 'absolute', left: position.x - 80, top: position.y - 24 }),
+      });
+      commit({ label: '插入组件实例', ops: [...ops, { type: 'insert', pageId: page.id, parentId, fragment }] }, [id]);
+    } catch (error) { model.setNotice(error instanceof Error ? error.message : String(error)); }
+  }
   function separateInstance(id:string){try{const result=detachInstance(current,page.id,id);commit(result.transaction,[result.id]);}catch(error){model.setNotice(String(error));}}
   async function openComponentSource(key:string){const def=current.components.get(key),origin=def?.props.library;if(!origin){editComponent(key);return;}const versions=await libraryVersions(model.storage),source=versions.find(v=>v.id===origin.id);if(!source)throw new Error('库源文件不可用；当前固定版本仍可继续使用。');await model.storage.setMeta('component-editor-request',{documentId:source.sourceDocumentId,key:origin.component});await model.open(source.sourceDocumentId);}
   const propertyNodes=selectedIds.map(id=>{const n=page.nodes.get(id)!;if(n.kind!=='Instance')return n;const child=page.nodes.get(n.children[0]);return child?{...n,element:cloneElement(n.element,{className:patchClassNames(child.element.props.className??'',placementStyles(n.element.props.className??''))})}:n;});
@@ -164,14 +192,15 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
       const node = page.nodes.get(id)!;
       return { pageId: page.id, designId: id, kind: node.kind, name: node.name };
     }));
-    if (agent) setLeftTab('agent');
-    if (agent && window.innerWidth < 900) setPanel('layers');
+    if (agent) setRightTab('agent');
+    if (agent && window.innerWidth < 900) setPanel('inspector');
   }
   function focusAgentNode(designId: string) {
     for (const parsed of current.pages.values()) {
       if (!parsed.page.nodes.has(designId)) continue;
       setEditingComponent(null); setEditingId(null); setTextDraft(null);
       if (parsed.page.id !== page.id) setPageId(parsed.page.id);
+      agentFocus.current = true;
       setSelection({ pageId: parsed.page.id, ids: [designId], scope: null });
       view('selection');
       return;
@@ -263,7 +292,7 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
     if(data.documentId!==current.manifest.id){
       const paths=clipboardAssetPaths(data);
       if(paths.length){
-        const assets=await model.storage.getAssets(data.documentId),mapping=new Map(paths.map(path=>[path,path.startsWith('assets/lib-')?path:`assets/paste-${data.documentId.replace(/[^a-z0-9_-]/gi,'')}/${path.slice(7)}`]));
+        const assets=await model.storage.getAssets(data.documentId),mapping=new Map(paths.map(path=>[path,path.startsWith('assets/lib-')||fontAssetFromPath(path)?path:`assets/paste-${data.documentId.replace(/[^a-z0-9_-]/gi,'')}/${path.slice(7)}`]));
         const picked=paths.map(path=>{const asset=assets.find(item=>item.path===path);if(!asset)throw new Error('剪贴板引用的资源不在本机，请使用 .reaui 文件导入。');return{...asset,docId:current.manifest.id,path:mapping.get(path)!};});
         await model.addAssets(picked);data=rewriteClipboardAssets(data,mapping);
       }
@@ -361,6 +390,46 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
       commit({ label: '替换图片', ops: [{ type: 'set', pageId: page.id, id, props: { src: prepared.image.path } }] }, [id]);
     });
   }
+  function importFillImage(nodes: readonly IndexedNode[]) {
+    const documentId = current.manifest.id, targetPageId = page.id;
+    run(async () => {
+      const picked = await pickImageFiles();
+      if (!picked.files.length) { if (picked.errors.length) throw new Error(picked.errors.join('\n')); return; }
+      const { asset, image } = await prepareImage(documentId, picked.files[0]);
+      await model.addAssets([asset]);
+      const latest = sessionRef.current;
+      if (latest.manifest.id !== documentId) throw new Error('文档已切换，请重新选择。');
+      const targetPage = latest.pages.get(targetPageId)?.page ?? [...latest.componentPages.values()].find(p => p.page.id === targetPageId)?.page;
+      const ops: SourceOperation[] = [];
+      for (const { id } of nodes) {
+        const node = targetPage?.nodes.get(id);
+        if (!node || node.locked || !supportsPaint(node)) continue;
+        const previous = readFill(node);
+        ops.push({ type: 'set', pageId: targetPageId, id, styles: fillPatch(node, {
+          kind: 'image', path: image.path, mode: previous.kind === 'image' ? previous.mode : 'cover',
+        }) });
+      }
+      if (ops.length) commit({ label: '设置填充图片', ops });
+    });
+  }
+  function importFont(nodes: readonly IndexedNode[]) {
+    const documentId = current.manifest.id, targetPageId = page.id;
+    run(async () => {
+      const file = await pickLocalFile(FONT_ACCEPT);
+      if (!file) return;
+      const { asset, family } = await prepareFont(documentId, file);
+      await model.addAssets([asset]);
+      const latest = sessionRef.current;
+      if (latest.manifest.id !== documentId) throw new Error('文档已切换，请重新选择。');
+      const targetPage = latest.pages.get(targetPageId)?.page ?? [...latest.componentPages.values()].find(p => p.page.id === targetPageId)?.page;
+      const ops: SourceOperation[] = [];
+      for (const { id } of nodes) {
+        const node = targetPage?.nodes.get(id);
+        if (node?.kind === 'Text' && !node.locked) ops.push({ type: 'set', pageId: targetPageId, id, styles: { 'font-family': family } });
+      }
+      if (ops.length) commit({ label: '应用自定义字体', ops });
+    });
+  }
   function addAutoLayout() {
     const frames=selectionRoots(page,selectedIds).map(id=>page.nodes.get(id)!).filter(node=>!!node&&node.kind==='Frame'&&!node.locked);
     if(!frames.length){model.setNotice('请选择一个未锁定的画框以添加自动布局。');return;}
@@ -389,7 +458,7 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
     if(!ids.length)model.setNotice('请选择组件实例。');
     for(const id of ids)separateInstance(id);
   }
-  function selectLayer(id:string) { setSelection(state=>({...state,pageId:page.id,ids:[id]})); }
+  function selectLayer(id:string) { setSelection({...selection,pageId:page.id,ids:[id]}); }
   function openLayerMenu(id:string,x:number,y:number) {
     // Right-clicking a layer that is already selected keeps the whole selection, like Sketch.
     if(!selectedIds.includes(id))setSelection({...selection,pageId:page.id,ids:[id]});
@@ -484,7 +553,7 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
       const targets = exportTargets(parsed.page, selectedIds, id => canvas.current?.box(id))
         .map(target => ({ ...target, name: applySuffix(target.name, suffix) }));
       const rotations = new Map(targets.map(target => [target.id, canvas.current?.rotation(target.id) ?? 0]));
-      const files = await exportFiles({ root, targets, rotations, format, scale });
+      const files = await exportFiles({ root, targets, rotations, format, scale, assetUrls: model.assetUrls });
       if (files.length === 1) await saveFile(files[0].blob, files[0].name);
       else {
         const entries = await Promise.all(files.map(async file => ({ name: file.name, bytes: new Uint8Array(await file.blob.arrayBuffer()) })));
@@ -591,7 +660,7 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
       <IconButton label="抓手工具 (H)" active={tool === 'hand'} onClick={() => chooseTool('hand')}><Hand size={17} /></IconButton>
     </div><span className="rea-divider rea-history" /><div className="rea-history flex"><IconButton label="撤销 (⌘/Ctrl+Z)" disabled={!current.past.length} onClick={model.undo}><Undo2 size={16} /></IconButton><IconButton label="重做 (⌘/Ctrl+Shift+Z)" disabled={!current.future.length} onClick={model.redo}><Redo2 size={16} /></IconButton></div>
     <div className="rea-document-name" data-renaming={renaming}>{renaming ? <InlineName value={current.manifest.name} label="文档名称" onCommit={name => run(() => model.rename(current.manifest.id, name))} onDone={() => setRenaming(false)} /> : <button type="button" className="truncate text-xs font-medium" title="重命名文档" onClick={() => setRenaming(true)}>{current.manifest.name}</button>}<span className="text-[var(--rea-muted)]">/</span><span className="truncate text-xs text-[var(--rea-muted)]">{page.name}</span><button type="button" role="status" aria-live="polite" title={model.boundPath ? `自动保存并同步到：${model.boundPath}` : '已自动保存到本地文档库；按 ⌘S 保存为 .reaui 文件'} className={`rea-save ${model.saveStatus === 'error' || model.saveStatus === 'conflict' ? 'text-[var(--rea-danger)]!' : ''}`} disabled={model.saveStatus === 'saved' || model.saveStatus === 'saving'} onClick={() => run(model.saveStatus === 'conflict' ? model.reload : exportDocument)}>{saveLabels[model.saveStatus]}</button></div>
-    <div className="ml-auto flex shrink-0 items-center"><IconButton label="显示 AI 与图层" className="rea-mobile-only" active={panel === 'layers'} onClick={() => setPanel(panel === 'layers' ? null : 'layers')}><Layers size={16} /></IconButton><IconButton label="显示属性" className="rea-mobile-only" active={panel === 'inspector'} onClick={() => setPanel(panel === 'inspector' ? null : 'inspector')}><PanelRight size={16} /></IconButton>
+    <div className="ml-auto flex shrink-0 items-center"><IconButton label="显示图层与资源" className="rea-mobile-only" active={panel === 'layers'} onClick={() => setPanel(panel === 'layers' ? null : 'layers')}><Layers size={16} /></IconButton>{agent && <IconButton label="显示 Agent 面板" className="rea-mobile-only" active={panel === 'inspector' && rightTab === 'agent'} onClick={() => { setRightTab('agent'); setPanel(panel === 'inspector' && rightTab === 'agent' ? null : 'inspector'); }}><Sparkles size={16} /></IconButton>}<IconButton label="显示设计面板" className="rea-mobile-only" active={panel === 'inspector' && rightTab !== 'agent'} onClick={() => { if (panel === 'inspector' && rightTab !== 'agent') { setPanel(null); return; } setRightTab('design'); setPanel('inspector'); }}><PanelRight size={16} /></IconButton>
     <ThemeButton />
     <Menu label="视图" items={[
       { label: '添加垂直参考线', action: () => { const point = canvas.current?.viewportCenter() ?? { x: 0, y: 0 }; addGuideAt('x', point.x); } },
@@ -603,7 +672,7 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
     ]}><span className="text-xs">视图</span><ChevronDown size={12} /></Menu>
     <Menu label={`缩放 ${zoom}%`} items={[{ label: '放大', shortcut: '+', action: () => view('in') }, { label: '缩小', shortcut: '−', action: () => view('out') }, { label: '缩放到 100%', shortcut: 'Shift+0', action: () => view('actual') }, { label: '适应全部', shortcut: 'Shift+1', action: () => view('fit') }, { label: '适应选中', shortcut: 'Shift+2', disabled: !selectedIds.length, action: () => view('selection') }]}><span className="min-w-9 text-right font-mono text-[11px]">{zoom}%</span><ChevronDown size={12} /></Menu></div>
   </>;
-  return <><EditorShell agentActive={leftTab === 'agent'} toolbar={toolbar} panel={panel} onClose={() => setPanel(null)} left={<div className="rea-left-content"><div className="rea-left-tabs"><Tabs value={leftTab} onChange={setLeftTab} tabs={[...(agent ? [{id:'agent',label:'AI'}] : []),{id:'layers',label:'图层'},{id:'assets',label:'资源'}]}/><IconButton label="关闭 AI 与图层" className="rea-mobile-only" onClick={() => setPanel(null)}><X size={14}/></IconButton></div>{agent && <div className="rea-agent-container" hidden={leftTab !== 'agent'}>{agent(agentContext)}</div>}<div className="rea-left-panel-body" hidden={leftTab === 'agent'}>{leftTab==='layers'?<LayersPanel pages={pages} page={page} selectedId={selectedIds.at(-1) ?? null} selectedIds={selectedIds} onSelect={ids => setSelection({ ...selection, pageId: page.id, ids })} onMove={moveLayers} renameRequest={renameRequest ?? undefined} onPageChange={changePage} actions={actions} onChange={(id, props) => properties(id, props)} onNodeMenu={openLayerMenu} onClose={() => setPanel(null)} />:<ComponentAssets session={current} model={model} onInsert={insertComponent} onEdit={editComponent} onCreate={createComponent}/>}</div></div>} right={<Panel className="h-full" aria-label="属性面板"><div className="flex"><div className="min-w-0 flex-1"><Tabs value={tab} onChange={setTab} tabs={[{ id: 'design', label: '设计' }, { id: 'inspect', label: '检查' }]} /></div><IconButton label="关闭属性面板" className="rea-mobile-only m-1" onClick={() => setPanel(null)}><X size={14} /></IconButton></div><div role="tabpanel" id={`rea-content-${tab}`} aria-labelledby={`rea-tab-${tab}`} className="flex min-h-0 flex-1 flex-col">{tab === 'design' ? <><ComponentInspector session={current} pageId={page.id} nodes={selectedIds.map(id=>page.nodes.get(id)!)} editingComponent={editingComponent} onTransaction={propertyPanel.onTransaction} onCreate={createComponent} onEdit={editComponent} onDetach={separateInstance} onNotice={model.setNotice} onOpenSource={key=>run(()=>openComponentSource(key))}/>{(!editingComponent||selectedIds.length>0)&&<Inspector nodes={propertyNodes} page={page} measurements={propertyPanel.measurements} onTransaction={propertyPanel.onTransaction} onPreview={propertyPanel.onPreview} onEditVector={id=>canvas.current?.editVector(id)} onReplaceImage={replaceImage} onCreateBoard={() => create('board', { x: 0, y: 0, width: 960, height: 640 })} />}{exportCount>0&&<ExportPanel onExport={exportImages}/>}</> : <InspectPanel parsed={parsed} selectedId={selected?.id ?? null} />}</div></Panel>}>
+  return <><EditorShell toolbar={toolbar} panel={panel} onClose={() => setPanel(null)} left={<div className="rea-left-content"><div className="rea-left-tabs"><Tabs value={leftTab} onChange={setLeftTab} tabs={[{id:'layers',label:'图层'},{id:'assets',label:'资源'}]}/><IconButton label="关闭图层面板" className="rea-mobile-only" onClick={() => setPanel(null)}><X size={14}/></IconButton></div><div className="rea-left-panel-body">{leftTab==='layers'?<LayersPanel pages={pages} page={page} selectedId={selectedIds.at(-1) ?? null} selectedIds={selectedIds} onSelect={ids => setSelection({ ...selection, pageId: page.id, ids })} onMove={moveLayers} renameRequest={renameRequest ?? undefined} onPageChange={changePage} actions={actions} onChange={(id, props) => properties(id, props)} onNodeMenu={openLayerMenu} onClose={() => setPanel(null)} />:<ComponentAssets session={current} model={model} onInsert={insertComponent} onEdit={editComponent} onCreate={createComponent}/>}</div></div>} right={<Panel className="h-full" aria-label="右侧面板"><div className="flex"><div className="min-w-0 flex-1"><Tabs value={rightTab} onChange={setRightTab} tabs={[...(agent ? [{ id: 'agent', label: 'Agent' }] : []), { id: 'design', label: '设计' }, { id: 'inspect', label: '检查' }]} /></div><IconButton label="关闭右侧面板" className="rea-mobile-only m-1" onClick={() => setPanel(null)}><X size={14} /></IconButton></div><div role="tabpanel" id={`rea-content-${rightTab}`} aria-labelledby={`rea-tab-${rightTab}`} className="flex min-h-0 flex-1 flex-col">{rightTab === 'design' ? <><ComponentInspector session={current} pageId={page.id} nodes={selectedIds.map(id=>page.nodes.get(id)!)} editingComponent={editingComponent} onTransaction={propertyPanel.onTransaction} onCreate={createComponent} onEdit={editComponent} onDetach={separateInstance} onNotice={model.setNotice} onOpenSource={key=>run(()=>openComponentSource(key))}/>{(!editingComponent||selectedIds.length>0)&&<Inspector nodes={propertyNodes} page={page} measurements={propertyPanel.measurements} onTransaction={propertyPanel.onTransaction} onPreview={propertyPanel.onPreview} onEditVector={id=>canvas.current?.editVector(id)} onReplaceImage={replaceImage} onImportFillImage={importFillImage} onImportFont={importFont} assetUrls={model.assetUrls} onCreateBoard={() => create('board', { x: 0, y: 0, width: 960, height: 640 })} />}{exportCount>0&&<ExportPanel onExport={exportImages}/>}</> : rightTab === 'inspect' ? <InspectPanel parsed={parsed} selectedId={selected?.id ?? null} /> : null}{agent && <div className="rea-agent-container" hidden={rightTab !== 'agent'}>{agent(agentContext)}</div>}</div></Panel>}>
     {editingComponent&&<div className="rea-component-breadcrumb"><Button onClick={()=>changePage(pageId)}>返回页面</Button><span>{current.components.get(editingComponent)?.props.name??'主组件'}</span>{current.components.get(editingComponent)?.props.library&&<span>库组件 · 只读预览</span>}</div>}
     <Canvas page={canvasPage} sourcePage={sourcePage} selection={selection} selectionMode={selectionMode} onSelection={setSelection} tool={tool} viewCommand={viewCommand} onZoom={setZoom} onCreate={create} onToolChange={chooseTool} onCommit={commit} assetUrls={model.assetUrls} system={model.current?.system ?? null} onDiagnostics={diagnostics} onMeasure={measure} onNotice={model.setNotice} apiRef={canvas} editingId={editingId} draft={textDraft ? {parentId:textDraft.parentId,element:createElement(Text,{designId:textDraft.id,className:textDraft.className,children:'文字'})} : null} onEdit={setEditingId} onTextFinish={finishText} touched={agentTouched} agentRefs={agentRefs.filter(ref => ref.pageId === page.id).map(ref => ref.designId)} onAgentRefs={agent ? toggleSelectionRefs : undefined} onContextMenu={setContextMenu} onDropImages={(files, point, parentId) => run(() => insertImages(files, point, parentId))} showRulers={viewPrefs.showRulers} showGuides={viewPrefs.showGuides} guides={guides} onGuidesChange={setGuides} onGuideContextMenu={openGuideMenu} onRevealGuides={() => { if (!viewPrefs.showGuides) viewPrefs.setShowGuides(true); }} onRulerContextMenu={openRulerMenu} />
     {(model.notice || warnings || model.saveStatus === 'error' || model.saveStatus === 'conflict') && <div className="rea-notice" role="alert"><span>{model.notice || warnings || saveLabels[model.saveStatus]}</span>{(model.saveStatus === 'error' || model.saveStatus === 'conflict') && <Button onClick={() => run(exportDocument)}>导出 .reaui</Button>}<IconButton label="关闭提示" onClick={() => { model.setNotice(''); setWarnings(''); }}><X size={14} /></IconButton></div>}

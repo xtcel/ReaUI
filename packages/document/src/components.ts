@@ -2,7 +2,7 @@ import { Children, cloneElement, createElement, isValidElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { Component, Components, Group, Instance, Page, Slot, SlotContent, getNodeKind, inspectPage, DESIGN_ID } from '@rea/design';
 import type { ComponentProps, ContainerProps, InstanceProps, NodeOverride, Parameter, ComponentVariant, PageProps, SlotProps, InstanceAddress, InspectedPage } from '@rea/design';
-import { fixedValue, patchClassNames, PROPERTY_GROUPS } from '@rea/tailwind';
+import { BLEND_MODES, fixedValue, patchClassNames, PROPERTY_GROUPS, readProperty } from '@rea/tailwind';
 import type { PropertyGroupKey, PropertyInput } from '@rea/tailwind';
 import { parsePage, parseStaticTree } from './parsePage';
 import { serializeElement, sourceElement } from './serialize';
@@ -140,8 +140,11 @@ export function resolvePage(page:ReactElement<PageProps>,catalog:ComponentCatalo
       for(const content of ownContents)if(!matchedContents.has(content))throw new Error(`插槽不存在：${content.slot}`);
       // Keep instance layout independent; definition root stretches within the instance's measured box.
       const rootClass=resolved.props.className??'',width=fixedValue(rootClass,'width'),height=fixedValue(rootClass,'height');
-      let cls=ip.className??'';if(fixedValue(cls,'width')===undefined&&width!==undefined)cls=patchClassNames(cls,{width});if(fixedValue(cls,'height')===undefined&&height!==undefined)cls=patchClassNames(cls,{height});
-      const sized=cloneElement(resolved,{className:patchClassNames(rootClass,{'position-type':'relative',left:null,top:null,...(width!==undefined?{width:'full' as const}:{}),...(height!==undefined?{height:'full' as const}:{})})});
+      let cls=ip.className??'';if(readProperty(cls,'width')===undefined&&width!==undefined)cls=patchClassNames(cls,{width});if(readProperty(cls,'height')===undefined&&height!==undefined)cls=patchClassNames(cls,{height});
+      const blend = readProperty(rootClass, 'mix-blend-mode');
+      const inheritedBlend = BLEND_MODES.find(mode => mode === blend);
+      if (inheritedBlend && readProperty(cls, 'mix-blend-mode') === undefined) cls = patchClassNames(cls, { 'mix-blend-mode': inheritedBlend });
+      const sized=cloneElement(resolved,{className:patchClassNames(rootClass,{'position-type':'relative',left:null,top:null,right:null,bottom:null,...(inheritedBlend ? { 'mix-blend-mode': null } : {}),...(width!==undefined?{width:'full' as const}:{}),...(height!==undefined?{height:'full' as const}:{})})});
       return createElement(Instance,{...ip,designId:String(props.designId),className:cls},sized);
     }
     if(node.type===Slot&&scope){

@@ -5,3 +5,4 @@ export * from './structure';
 export * from './serialize';
 export * from './components';
 export * from './componentCommands';
+export * from './assetReferences';

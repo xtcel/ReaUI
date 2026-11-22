@@ -1,9 +1,9 @@
-import { canonicalFragment, cloneFragment, parseFragment, parsePage, catalogSource, parseCatalog, componentDependencies, componentTarget, serializeElement, materializeElement, visualChildren } from '@rea/document';
+import { canonicalFragment, cloneFragment, parseFragment, parsePage, catalogSource, parseCatalog, componentDependencies, componentTarget, serializeElement, materializeElement, visualChildren, collectAssetReferences, remapStyleAssets, remapOverrideAssets } from '@rea/document';
 import type { ComponentCatalog } from '@rea/document';
 import { Children, cloneElement, isValidElement } from 'react';
 import type { ReactElement } from 'react';
 import { Instance, getNodeKind } from '@rea/design';
-import type { ContainerProps, InstanceProps, ComponentProps } from '@rea/design';
+import type { ContainerProps, InstanceProps, ComponentProps, NodeOverride } from '@rea/design';
 import type { ParsedPage } from '@rea/document';
 import { fixedValue, patchClassNames } from '@rea/tailwind';
 import type { Rect } from '@rea/geometry';
@@ -68,12 +68,27 @@ export function preparePaste(data: ClipboardFragment, center?: {
     return { fragment: canonicalFragment(parsePage(source), cloned.ids), ids: cloned.ids,componentSource };
 }
 export function rewriteClipboardAssets(data:ClipboardFragment,paths:ReadonlyMap<string,string>):ClipboardFragment{
-  function rewrite(n:ReactElement<ContainerProps>):ReactElement<ContainerProps>{const p={...n.props} as Record<string,unknown>;if(getNodeKind(n)==='Image'&&typeof p.src==='string')p.src=paths.get(p.src)??p.src;if(typeof p.className==='string')for(const [oldPath,newPath]of paths)p.className=(p.className as string).replaceAll(oldPath,newPath);return cloneElement(n,p,...Children.toArray(n.props.children).map(c=>isValidElement<ContainerProps>(c)?rewrite(c):c));}
+  function overrides(input: Record<string, NodeOverride>) {
+    return Object.fromEntries(Object.entries(input).map(([key, override]) => [key, remapOverrideAssets(override, paths)]));
+  }
+  function rewrite(node: ReactElement<ContainerProps>): ReactElement<ContainerProps> {
+    const props = { ...node.props } as Record<string, unknown>, kind = getNodeKind(node);
+    if (kind === 'Image' && typeof props.src === 'string') props.src = paths.get(props.src) ?? props.src;
+    if (typeof props.className === 'string') props.className = remapStyleAssets(props.className, paths);
+    if (kind === 'Instance' && props.overrides) props.overrides = overrides((node.props as InstanceProps).overrides!);
+    if (kind === 'Component' && props.variants) {
+      props.variants = (node.props as unknown as ComponentProps).variants!.map(variant =>
+        ({ ...variant, overrides: overrides(variant.overrides) }));
+    }
+    return cloneElement(node, props, ...Children.toArray(node.props.children).map(child =>
+      isValidElement<ContainerProps>(child) ? rewrite(child) : child));
+  }
   const parsed=parseFragment(data.source),source=visualChildren(parsed.source.props.children).map(n=>serializeElement(rewrite(n))).join('\n');
   const components=data.components?catalogSource(new Map([...parseCatalog(data.components)].map(([key,def])=>[key,rewrite(def) as ReactElement<ComponentProps>]))):undefined;
   return{...data,source,components};
 }
 export function clipboardAssetPaths(data:ClipboardFragment):string[]{
-  const paths=new Set<string>();function walk(n:ReactElement<ContainerProps>){const p=n.props as unknown as {src?:string;className?:string};if(getNodeKind(n)==='Image'&&p.src)paths.add(p.src);for(const match of (p.className??'').matchAll(/url\((?:['"]?)(assets\/[^)'"\s]+)(?:['"]?)\)/g))paths.add(match[1]);for(const c of visualChildren(n.props.children))walk(c);}
-  walk(parseFragment(data.source).source);if(data.components)for(const def of parseCatalog(data.components).values())walk(def);return [...paths];
+  const paths = collectAssetReferences(parseFragment(data.source).source);
+  if (data.components) for (const definition of parseCatalog(data.components).values()) collectAssetReferences(definition, paths);
+  return [...paths];
 }

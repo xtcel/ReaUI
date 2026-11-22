@@ -2,7 +2,7 @@ import { strToU8, zipSync, unzipSync } from 'fflate';
 import type { Zippable } from 'fflate';
 import { DocumentSession, parseManifest, AGENT_SESSIONS_FILE, SYSTEM_AGENT_SESSIONS_FILE, EDITOR_GUIDES_FILE, COMPONENT_FILE, SYSTEM_FILE } from '@rea/document';
 import { MAX_SYSTEM_BYTES, parseSystem } from '@rea/design-system';
-import { isAssetPath } from '@rea/design';
+import { FONT_MIME, isAssetPath } from '@rea/design';
 import { recordFromFiles } from './idb';
 import type { AssetRecord, DocumentRecord, StorageService } from './idb';
 
@@ -176,7 +176,7 @@ export function decodeReaui(bytes: Uint8Array, existingNames: readonly string[] 
   for (const [path, data] of Object.entries(entries)) if (path.startsWith('assets/')) {
     if (!isAssetPath(path)) throw new Error(`资源路径不合法：${path}`);
     const extension = path.split('.').at(-1)?.toLowerCase();
-    const type = ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' } as Record<string, string>)[extension ?? ''] ?? 'application/octet-stream';
+    const type = ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', ...FONT_MIME } as Record<string, string>)[extension ?? ''] ?? 'application/octet-stream';
     assets.push({ docId: id, path, type, blob: new Blob([new Uint8Array(data)], { type }) });
   }
   return { document, assets, warnings };

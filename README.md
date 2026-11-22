@@ -91,7 +91,7 @@ On first launch the desktop app imports [ReaUI_App.reaui](ReaUI_App.reaui): two 
 
 Generate editable UI with a local **Codex CLI** or any **API provider**, with an optional design system, linked project code and `.reaui` references. "Settings" in the home sidebar opens a dedicated window (a real multi-window on desktop; a popup in the browser, falling back to a full page when blocked). Under "Models & providers" you can wire up Codex CLI, Claude Code or Gemini CLI, or enter an OpenAI-compatible, Anthropic, Gemini, DeepSeek, Qwen, Zhipu GLM, Moonshot Kimi, Ollama or custom endpoint with model and API key, then use "Check connection / Test connection" to verify. For local CLIs, run `codex login` in a terminal first.
 
-Both the desktop app and `pnpm dev` support it. Submit a request and it creates a project, opens the editor, streams execution in the left-hand AI session, and mirrors the validated design on the right. Follow-up turns keep editing the same project, with stop, auto-repair and whole-run undo.
+Both the desktop app and `pnpm dev` support it. Submit a request and it creates a project, opens the editor, streams execution in the right-hand Agent session, and mirrors the validated design on the canvas (selecting a layer flips the right rail back to "Design"). Follow-up turns keep editing the same project, with stop, auto-repair and whole-run undo.
 
 Design systems are versioned packages (`schemaVersion` / `revision` / `hash`) with validated tokens and component specs. A document pins a self-contained snapshot at `design/system.json` (manifest v4), and pages reference tokens as `var(--rea-ds-*)`; `reaui validate --system/--strict` reports conformance, and every AI turn records which system revision produced it. See [agent protocol §10](docs/agent-protocol.md).
 
@@ -146,16 +146,17 @@ The WorkBuddy expert is not maintained in this repository. 「ReaUI 设计专家
 | Nudge | Arrow keys move 1px, Shift+arrow 10px; consecutive nudges merge into one history entry |
 | Design / Inspect | The right rail's "Design" tab edits properties; "Inspect" shows the selected object's current TSX read-only and lets you copy it, or a page summary when nothing is selected. Output past 200 lines is truncated for display; copying returns the full snippet |
 | Number fields | Enter / Tab / blur commits, Esc reverts. Accepts `100+20`, `(10+5)*2`, `50%`. Arrow keys or dragging the field label adjusts the value, Shift ×10, Alt ×0.1. With a multi-selection, Mixed steps from each node's own value |
-| Colour and appearance | Solid fill, opacity, the default v4 palette and recent colours; stroke inside / centre / outside; drop shadow and inner shadow; layer and background blur. Unknown classes appear read-only under "Other styles" |
+| Colour and appearance | Solid, linear-gradient, radial-gradient and image fills, layer blend modes, opacity, the default v4 palette and recent colours; stroke inside / centre / outside; drop shadow and inner shadow; layer and background blur. Unknown classes appear read-only under "Other styles" |
 | Vector icons | The icon's full viewBox is clickable. The right rail edits the SVG path and viewBox plus fill, stroke, position and size; edits support undo and are saved in `.reaui` |
-| Auto layout and text | Frames switch to flex with direction, wrap, gap, four-side padding and 3×3 alignment. Text supports family, weight, size, line height, letter spacing, decoration and sizing mode |
+| Auto layout and text | Frames switch to flex with direction, wrap, gap, four-side padding and 3×3 alignment. Text supports local WOFF2, WOFF, TTF and OTF fonts, plus weight, size, line height, letter spacing, decoration and sizing mode |
+| Reusable components | Create a component from a selection and insert linked instances from Assets. Instances can override appearance, change variants, switch definitions, reset overrides or detach |
 | Align / distribute | The panel offers six alignments plus horizontal and vertical spacing. Alt+A / D / W / S / H / V align, ignored while a field has focus. A multi-selection change is one undo step |
 | Delete / undo / redo | Delete; ⌘/Ctrl+Z; ⌘/Ctrl+Shift+Z. Page operations undo as a whole |
 | Pan / zoom canvas | H, space or middle-drag; wheel pans; ⌘/Ctrl+wheel zooms; + and − zoom; Shift+1 fits all, Shift+2 fits selection, Shift+0 returns to 100% |
 | Save and backup | Debounced autosave to IndexedDB. On desktop ⌘S atomically overwrites the .reaui the document was opened from (a save dialog appears when there is no source file), ⇧⌘S saves as a new file, and the browser build downloads the .reaui; a failed save offers the export path |
 | Page code / shortcuts | Export the current page's `.tsx` from the main menu, or open the shortcut list |
 | Workspace layout | Drag the edges of either rail to resize (200–400px, persisted). The page strip collapses and resizes. Below 900px the rails become mutually exclusive drawers opened from the top bar and closed by tapping the scrim |
-| AI sessions | Switch, create and delete sessions from the "AI" header in the left rail. Sessions are saved in `.reaui` and cannot be switched mid-generation |
+| Agent sessions | Switch, create and delete sessions inside the leading "Agent" tab of the right rail; selecting a layer flips the rail back to "Design". Sessions are saved in `.reaui` and cannot be switched mid-generation |
 | Reference canvas elements | The AI button beside "Selection mode" in the toolbar opens an element picker; tick layers to add them to the conversation. A reference defines this turn's edit scope; out-of-scope changes are reported, not blocked |
 
 ## Documents and styles
@@ -186,7 +187,7 @@ packages/
 
 See [architecture](docs/architecture.md), [file format](docs/file-format.md), [design system](DESIGN.md) and [verification](docs/verification.md). M3 editing-core implementation and acceptance live in `add-editing-core`; Chinese IME candidate interaction still needs manual acceptance, tracked in the verification log. M4 property-panel field mapping is in the [style reference](docs/styling-reference.md), implemented as `add-property-panel`.
 
-The property panel supports single and multi-selection, numeric preview and atomic undo. Only a single solid fill is supported today; gradients, image fills, custom font loading, blend modes and bitmap export are out of scope for this stage.
+The property panel supports single and multi-selection, numeric preview and atomic undo. Frames and basic shapes support one fill per layer. Gradients have editable stops, and image fills offer cover, contain and stretch. Imported image and font files travel with the `.reaui` document.
 
 ![Property panel preview](docs/assets/property-panel-preview.jpg)
 

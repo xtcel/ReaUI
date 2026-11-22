@@ -3,13 +3,14 @@ import path from 'node:path';
 import { exportReaui } from '@rea/storage';
 import type { AssetRecord } from '@rea/storage';
 import { conformance } from '@rea/design-system';
+import { FONT_MIME } from '@rea/design';
 import { value } from '../args';
 import type { Args } from '../args';
 import { loadDocument, openSession } from '../document';
 import { CliError } from '../errors';
 
 const MIME: Record<string, string> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', ...FONT_MIME,
 };
 
 function safeName(name: string): string {

@@ -1,6 +1,7 @@
 import { installExtendedGroups } from './extended';
 import { parseClassToken as parseForDimension } from './parser';
 import { formatColorClass, parseColorToken } from './colors';
+import { installPaintGroups } from './paints';
 import type { ClassToken } from './parser';
 
 export const SPACING_SCALE: Record<number, string> = Object.fromEntries(
@@ -11,7 +12,7 @@ export const TEXT_SIZE_SCALE: Record<string, number> = { xs: 12, sm: 14, base: 1
 const RADII: Record<string, number> = { none: 0, xs: 2, sm: 4, md: 6, lg: 8, xl: 12, '2xl': 16, '3xl': 24, '4xl': 32, full: 9999 };
 const dimensions = { left: 'left', top: 'top', right: 'right', bottom: 'bottom', width: 'w', height: 'h', padding: 'p', 'padding-x': 'px', 'padding-y': 'py', 'padding-top': 'pt', 'padding-right': 'pr', 'padding-bottom': 'pb', 'padding-left': 'pl' } as const;
 const corners = { rounded: 'rounded', 'rounded-tl': 'rounded-tl', 'rounded-tr': 'rounded-tr', 'rounded-bl': 'rounded-bl', 'rounded-br': 'rounded-br' } as const;
-export type PropertyGroupKey = keyof typeof dimensions | keyof typeof corners | 'position-type' | 'bg' | 'text-color' | 'text-size' | 'opacity' | 'fill' | 'stroke' | 'rotate' | 'border-width' | 'border-color' | 'border-style' | 'outline-width' | 'outline-color' | 'outline-style' | 'outline-offset' | 'stroke-width' | 'shadow' | 'blur' | 'backdrop-blur' | 'font-family' | 'font-weight' | 'leading' | 'tracking' | 'text-align' | 'decoration' | 'text-case' | 'display' | 'flex-direction' | 'flex-wrap' | 'gap' | 'items' | 'justify' | 'flex-size' | 'self' | 'overflow' | 'object-fit' | 'whitespace';
+export type PropertyGroupKey = keyof typeof dimensions | keyof typeof corners | 'position-type' | 'bg' | 'text-color' | 'text-size' | 'opacity' | 'fill' | 'stroke' | 'rotate' | 'border-width' | 'border-color' | 'border-style' | 'outline-width' | 'outline-color' | 'outline-style' | 'outline-offset' | 'stroke-width' | 'shadow' | 'blur' | 'backdrop-blur' | 'font-family' | 'font-weight' | 'leading' | 'tracking' | 'text-align' | 'decoration' | 'text-case' | 'display' | 'flex-direction' | 'flex-wrap' | 'gap' | 'items' | 'justify' | 'flex-size' | 'self' | 'overflow' | 'object-fit' | 'whitespace' | 'background-image' | 'background-size' | 'background-repeat' | 'background-position' | 'mix-blend-mode';
 export type PropertyInput = number | string | { hex: string; opacity?: number } | null | undefined;
 export type PropertyValue = number | string | { type: 'fixed'; value: number } | { type: 'relative'; keyword: string } | { hex: string; opacity?: number } | undefined;
 export interface PropertyGroupDef { key: PropertyGroupKey; matches: (token: ClassToken) => boolean; read: (token: ClassToken) => PropertyValue; write: (value: PropertyInput) => string | undefined }
@@ -112,6 +113,7 @@ groups.opacity = { key: 'opacity', matches: t => t.utility === 'opacity' || arbi
 } };
 export const PROPERTY_GROUPS = groups as Record<PropertyGroupKey, PropertyGroupDef>;
 installExtendedGroups(PROPERTY_GROUPS);
+installPaintGroups(PROPERTY_GROUPS);
 export function fixedValue(className: string, key: PropertyGroupKey): number | undefined {
   const matches = className.trim().split(/\s+/).map(parseForDimension).filter(t => t.variants.length === 0 && PROPERTY_GROUPS[key].matches(t));
   if (matches.length !== 1) return undefined;
