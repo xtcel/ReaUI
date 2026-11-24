@@ -9,7 +9,7 @@ import { fixedValue, textSizingPatch } from '@rea/tailwind';
 import type { StyleDiagnostic } from '@rea/tailwind';
 import type { SourceOperation, StylePatch, Transaction } from '@rea/document';
 import type { DesignSystemPackage } from '@rea/design-system';
-import { SnapSession } from '@rea/geometry';
+import { ellipseHit, SnapSession } from '@rea/geometry';
 import type { DistanceMark, Guide, Rect } from '@rea/geometry';
 import { Frame as FrameIcon, Maximize, Minus, Plus, Sparkles } from 'lucide-react';
 import { MAX_ZOOM, MIN_ZOOM, zoomAt } from '../session/camera';
@@ -17,10 +17,10 @@ import type { Camera } from '../session/camera';
 import type { EditorTool, CreationGeometry } from '../EditorApp';
 import { expandVector, shapeDrag } from '../session/vector';
 import { VectorTools } from './VectorTools';
-import { IconButton } from '../ui';
+import { IconButton, InlineName } from '../ui';
 import { relativeRect, rotatedBounds, advanceGesture, contentBounds, drawingRect, fitBounds, panCamera, resizeSelection, rotatePoint, rotationDelta, scaleMember, screenToWorld } from '../session/gestures';
 import type { GesturePhase } from '../session/gestures';
-import { descendants, hierarchyHit, intersects, isContainer, marqueeIds, pointerSelectionHit, resolveHit, selectionRoots, toggleSelection } from '../session/selection';
+import { descendants, effectiveScope, intersects, isArtboard, isContainer, marqueeIds, pointInEllipse, resolvePointerTarget, rootScope, scopeForLayer, scopeForSelection, selectionRoots, toggleMarqueeSelection, toggleSelection } from '../session/selection';
 import type { SelectionMode, SelectionState } from '../session/selection';
 import { TextEditor } from './TextEditor';
 import { DRAFT_GUIDE_ID, MAX_GUIDES_PER_PAGE, guideSnapRects } from '../session/guides';
@@ -96,10 +96,16 @@ interface Gesture {
     patches: Map<string, StylePatch>;
     additive: boolean;
     initialIds: string[];
+    initialScope: string | null;
     duplicate: boolean;
     reparent?: string;
     deep: boolean;
     clickId?: string;
+    clickScope?: string | null;
+    labelId?: string;
+    marqueeBoxes?: Map<string, Rect>;
+    marqueeScope?: string | null;
+    moveBlocked?: string;
     endpoints?: CreationGeometry['endpoints'];
 }
 const handles = [['nw', 3], ['n', 2], ['ne', 6], ['e', 4], ['se', 12], ['s', 8], ['sw', 9], ['w', 1]] as const;
@@ -108,7 +114,7 @@ const draggingImages = (dataTransfer: DataTransfer | null) => !!dataTransfer && 
 const droppedImages = (dataTransfer: DataTransfer | null) => [...(dataTransfer?.files ?? [])].filter(file => file.type.startsWith('image/') || IMAGE_FILE.test(file.name));
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog');
 const rounded = (n: number) => Math.round(n * 1000) / 1000;
-export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy', onSelection, tool, viewCommand, onZoom, onCreate, onToolChange, onCommit, onDiagnostics, assetUrls, system = null, onMeasure, onNotice, apiRef, editingId, draft, onEdit, onTextFinish, touched = [], agentRefs = [], onAgentRefs, onContextMenu, showRulers = false, showGuides = true, guides = [], onGuidesChange, onGuideContextMenu, onRevealGuides, onDropImages,
+export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy', onSelection, hoveredId = null, hoverSource = null, onHover, tool, viewCommand, onZoom, onCreate, onToolChange, onCommit, onDiagnostics, assetUrls, system = null, onMeasure, onNotice, apiRef, editingId, draft, onEdit, onTextFinish, touched = [], agentRefs = [], onAgentRefs, onContextMenu, showRulers = false, showGuides = true, guides = [], onGuidesChange, onGuideContextMenu, onRevealGuides, onDropImages,
     onRulerContextMenu }: {
     page: InspectedPage;
     /** Original source properties preserve component bindings during shape conversion. */
@@ -116,6 +122,9 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
     selection: SelectionState;
     selectionMode?: SelectionMode;
     onSelection: (selection: SelectionState) => void;
+    hoveredId?: string | null;
+    hoverSource?: 'canvas' | 'layers' | 'menu' | null;
+    onHover?: (id: string | null) => void;
     tool: EditorTool;
     viewCommand: {
         type: ViewCommand;
@@ -161,16 +170,30 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
     const [autoFit, setAutoFit] = useState(true), [spaceHeld, setSpaceHeld] = useState(false);
     const [phase, setPhase] = useState<GesturePhase>({ state: 'idle' }), [measurement, setMeasurement] = useState(0), [background, setBackground] = useState('');
     const [preview, setPreview] = useState<ReadonlyMap<string, StylePatch>>(new Map());
-    const [drawing, setDrawing] = useState<Rect | null>(null), [marquee, setMarquee] = useState<Rect | null>(null);
+    const [drawing, setDrawing] = useState<Rect | null>(null), [marquee, setMarquee] = useState<Rect | null>(null), [marqueeEnclose, setMarqueeEnclose] = useState(false);
     const [vectorEditingId,setVectorEditingId]=useState<string|null>(null);
     const [pathDraft,setPathDraft]=useState<PathData|null>(null);
-    const [boxes, setBoxes] = useState<Map<string, Rect>>(new Map()), [snapGuides, setSnapGuides] = useState<Guide[]>([]), [marks, setMarks] = useState<DistanceMark[]>([]), [dropTarget, setDropTarget] = useState<string | null>(null);
+    const [renamingArtboard, setRenamingArtboard] = useState<string | null>(null);
+    const [boxes, setBoxes] = useState<Map<string, Rect>>(new Map()), [hoverBox, setHoverBox] = useState<{ id: string; box: Rect; rotation: number } | null>(null), [snapGuides, setSnapGuides] = useState<Guide[]>([]), [marks, setMarks] = useState<DistanceMark[]>([]), [dropTarget, setDropTarget] = useState<string | null>(null);
     const [touchedBoxes, setTouchedBoxes] = useState<{ id: string; box: Rect }[]>([]);
     const [imageDrag, setImageDrag] = useState(false);
     const gesture = useRef<Gesture | null>(null);
+    const lastPointer = useRef<{ x: number; y: number } | null>(null);
+    const labelHovered = useRef<string | null>(null);
+    const lastLabelTap = useRef<{ id: string; time: number; x: number; y: number } | null>(null);
+    const hoverState = useRef<{ id: string | null; source: 'canvas' | 'layers' | 'menu' | null }>({ id: null, source: null });
+    hoverState.current = { id: hoveredId, source: hoverSource };
     // React replays a discrete pointerdown after it commits, keeping the original timestamp.
     // Ignoring the replay stops one shift-click from toggling the same layer twice.
     const lastPointerDown = useRef(0);
+    function setCanvasHover(id: string | null) {
+        if (id === null) {
+            if (hoverState.current.source === 'canvas' && hoverState.current.id !== null) onHover?.(null);
+            return;
+        }
+        if (hoverState.current.source === 'canvas' && hoverState.current.id === id) return;
+        onHover?.(id);
+    }
     const ready = useCallback(() => { setMeasurement(value => value + 1); const root = container.current?.querySelector('[data-shadow-canvas]')?.shadowRoot?.querySelector('[data-page-origin]'); if (root)
         setBackground(getComputedStyle(root).backgroundColor); }, []);
     const panMode = tool === 'hand' || spaceHeld, creating = ['board', 'rectangle', 'ellipse', 'text','line','arrow','triangle','polygon','star','pen','pencil'].includes(tool);
@@ -216,9 +239,10 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
         const b=box(id);if(!b)return;
         return inParent(b,parentId===undefined?page.nodes.get(id)?.parentId:parentId);
     }
-    function editVector(id:string){const node=page.nodes.get(id);if(!node||node.locked||!isVectorKind(node.kind))return;try{if(!(node.element.props as unknown as VectorProps).path&&!onCommit({label:'转换为可编辑路径',ops:[expandVector(sourcePage?.nodes.get(id)??node)]}))return;setVectorEditingId(id);onSelection({...selection,ids:[id]});}catch(error){onNotice(String(error));}}
+    function editVector(id:string){const node=page.nodes.get(id);if(!node||node.locked||!isVectorKind(node.kind))return;try{if(!(node.element.props as unknown as VectorProps).path&&!onCommit({label:'转换为可编辑路径',ops:[expandVector(sourcePage?.nodes.get(id)??node)]}))return;setVectorEditingId(id);onSelection({...selection,ids:[id],scope:scopeForLayer(page,id)});}catch(error){onNotice(String(error));}}
     apiRef.current={box,localBox,rotation:rotationFor,pointInParent:(point,parentId)=>{const r=inParent({...point,width:0,height:0},parentId);return {x:r.x,y:r.y};},viewportCenter:()=>screenToWorld({x:size.width/2,y:size.height/2},camera),visibleWorld:()=>({width:size.width/camera.zoom,height:size.height/camera.zoom}),editVector,root:()=>shadow()??null};
-    useEffect(()=>{setVectorEditingId(null);},[page.id,tool]);
+    useEffect(()=>{setVectorEditingId(null);setRenamingArtboard(null);},[page.id,tool]);
+    useEffect(()=>{if(tool!=='select'||panMode||editingId||vectorEditingId||renamingArtboard)setCanvasHover(null);},[tool,panMode,editingId,vectorEditingId,renamingArtboard]);
     function vectorLocal(point:{x:number;y:number},id:string){const b=box(id)!,node=page.nodes.get(id)!,p=rotatePoint({x:point.x-b.x-b.width/2,y:point.y-b.y-b.height/2},-rotationFor(id));const [x,y,w,h]=((node.element.props as unknown as VectorProps).viewBox??'0 0 100 100').split(/[ ,]+/).map(Number);return{x:x+(p.x+b.width/2)/b.width*w,y:y+(p.y+b.height/2)/b.height*h};}
     function vectorWorld(point:{x:number;y:number},id:string){const b=box(id)!,node=page.nodes.get(id)!,[x,y,w,h]=((node.element.props as unknown as VectorProps).viewBox??'0 0 100 100').split(/[ ,]+/).map(Number);const p=rotatePoint({x:(point.x-x)/w*b.width-b.width/2,y:(point.y-y)/h*b.height-b.height/2},rotationFor(id));return{x:p.x+b.x+b.width/2,y:p.y+b.y+b.height/2};}
     function createPath(path:PathData,parentId:string){
@@ -337,11 +361,12 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
         gesture.current = null;
         g?.snap?.dispose();
         if (g && restoreSelection && g.phase.state === 'marquee')
-            onSelection({ ...selection, ids: g.initialIds });
+            onSelection({ ...selection, ids: g.initialIds, scope: g.initialScope });
         setPhase({ state: 'idle' });
         setPreview(new Map());
         setDrawing(null);
         setMarquee(null);
+        setMarqueeEnclose(false);
         setSnapGuides([]);
         setMarks([]);
         setDropTarget(null);
@@ -361,6 +386,13 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
         if (b)
             next.set(id, b);
     } setBoxes(next); const bounds = next.size ? contentBounds([...next.values()]) : null; onMeasure(bounds ? { width: bounds.width, height: bounds.height } : null); }, [page, selection, preview, camera, measurement]);
+    useLayoutEffect(() => {
+        if (!hoveredId || !page.nodes.has(hoveredId)) { setHoverBox(null); return; }
+        const node = page.nodes.get(hoveredId)!;
+        if (node.hidden || node.kind === 'Page' || node.id === 'component-editor-surface') { setHoverBox(null); return; }
+        const b = box(hoveredId);
+        setHoverBox(b ? { id: hoveredId, box: b, rotation: rotationFor(hoveredId) } : null);
+    }, [hoveredId, page, preview, camera, measurement]);
     useLayoutEffect(() => {
         const next: { id: string; box: Rect }[] = [];
         for (const id of touched) { const b = page.nodes.has(id) ? box(id) : undefined; if (b) next.push({ id, box: b }); }
@@ -387,6 +419,20 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
     else
         setCamera(c => ({ ...c, x: c.x - e.deltaX, y: c.y - e.deltaY })); } el.addEventListener('wheel', wheel, { passive: false }); return () => el.removeEventListener('wheel', wheel); }, [editingId]);
     useEffect(() => {
+        function refreshModifiers(e: KeyboardEvent) {
+            if (e.key !== 'Meta' && e.key !== 'Control' && e.key !== 'Alt') return;
+            const deep = selectionMode === 'direct' || e.metaKey || e.ctrlKey;
+            const g = gesture.current;
+            if (g && g.phase.state === 'marquee' && g.last) {
+                applyMarquee(g, g.last, deep, e.altKey);
+                return;
+            }
+            if (!g && lastPointer.current) {
+                updateIdleHover(lastPointer.current.x, lastPointer.current.y, deep);
+                if (e.altKey && selectionBox) updateDistanceMarks(lastPointer.current.x, lastPointer.current.y);
+                else setMarks([]);
+            }
+        }
         function down(e: KeyboardEvent) {
             if (e.defaultPrevented || editable(e.target) || document.querySelector('[role="menu"],dialog[open]'))
                 return;
@@ -402,6 +448,7 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
                 cancel(true);
                 return;
             }
+            refreshModifiers(e);
             if (e.metaKey || e.ctrlKey || e.altKey)
                 return;
             if (e.code === 'Space' && !(e.target instanceof HTMLElement && e.target.closest('button,a'))) {
@@ -429,21 +476,82 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
                 zoom(1 / 1.2);
             }
         }
-        function up(e: KeyboardEvent) { if (e.code === 'Space')
-            setSpaceHeld(false); if (e.key === 'Alt' && !gesture.current)
-            setMarks([]); }
-        function blur() { setSpaceHeld(false); cancel(true); cancelGuideDrag(); }
+        function up(e: KeyboardEvent) {
+            if (e.code === 'Space') setSpaceHeld(false);
+            if (e.key === 'Alt' && !gesture.current) setMarks([]);
+            refreshModifiers(e);
+        }
+        function blur() { setSpaceHeld(false); labelHovered.current = null; lastPointer.current = null; setCanvasHover(null); cancel(true); cancelGuideDrag(); }
         window.addEventListener('keydown', down, true);
         window.addEventListener('keyup', up);
         window.addEventListener('blur', blur);
         return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
-    }, [camera, size, page, selection, selectionBox]);
+    }, [camera, size, page, selection, selectionMode, selectionBox, tool, panMode, editingId, vectorEditingId, renamingArtboard]);
     function hitIds(x: number, y: number, event?: Event): string[] {
         const hits = shadow()?.elementsFromPoint?.(x, y) ?? [];
         return [...new Set([...hits, ...(event?.composedPath() ?? [])].flatMap(e => {
             const node = e instanceof Element ? e.closest('[data-design-id]') : null;
             return node ? [node.getAttribute('data-design-id')!] : [];
         }))];
+    }
+    function ellipseCheckAt(clientX: number, clientY: number) {
+        let point: { x: number; y: number } | undefined;
+        return (id: string) => {
+            const b = box(id);
+            if (!b) return true;
+            point ??= worldPoint(clientX, clientY);
+            return pointInEllipse(point, b, rotationFor(id), ellipseHit);
+        };
+    }
+    function updateIdleHover(clientX: number, clientY: number, deep: boolean, event?: Event) {
+        if (tool !== 'select' || panMode || editingId || vectorEditingId || renamingArtboard || guideDrag.current || document.querySelector('[role="menu"],dialog[open]')) {
+            setCanvasHover(null);
+            return;
+        }
+        if (labelHovered.current) {
+            const node = page.nodes.get(labelHovered.current);
+            setCanvasHover(node && !node.hidden && !node.locked ? node.id : null);
+            return;
+        }
+        const raw = hitIds(clientX, clientY, event);
+        const target = resolvePointerTarget(page, raw, selection, deep, { ellipseContains: ellipseCheckAt(clientX, clientY) });
+        setCanvasHover(target.id);
+    }
+    function updateDistanceMarks(clientX: number, clientY: number, event?: Event) {
+        if (!selectionBox) { setMarks([]); return; }
+        const raw = hitIds(clientX, clientY, event);
+        const ellipseContains = ellipseCheckAt(clientX, clientY);
+        const hit = resolvePointerTarget(page, raw, selection, true, { ellipseContains }).id
+            ?? raw.find(id => { const n = page.nodes.get(id); return !!n && !n.hidden && !n.locked && n.kind !== 'Page' && n.id !== 'component-editor-surface'; })
+            ?? null;
+        const other = hit && !selectedIds.includes(hit) ? box(hit) : undefined;
+        if (other) {
+            const distances: DistanceMark[] = [];
+            for (const [axis, a, b, c] of [[0, selectionBox.x, other.x, selectionBox.y + selectionBox.height / 2], [0, selectionBox.x + selectionBox.width, other.x + other.width, selectionBox.y + selectionBox.height / 2], [1, selectionBox.y, other.y, selectionBox.x + selectionBox.width / 2], [1, selectionBox.y + selectionBox.height, other.y + other.height, selectionBox.x + selectionBox.width / 2]])
+                distances.push({ axis, start: Math.min(a, b), end: Math.max(a, b), cross: c });
+            setMarks(distances);
+        } else {
+            setMarks([]);
+        }
+    }
+    function collectMarqueeBoxes(): Map<string, Rect> {
+        const all = new Map<string, Rect>();
+        for (const n of page.nodes.values()) {
+            if (n.hidden || n.locked || n.kind === 'Page' || n.id === 'component-editor-surface') continue;
+            const b = box(n.id);
+            if (b) all.set(n.id, rotatedBounds(b, rotationFor(n.id)));
+        }
+        return all;
+    }
+    function applyMarquee(g: Gesture, rect: Rect, deep: boolean, enclose: boolean) {
+        g.last = rect;
+        g.deep = deep;
+        g.marqueeBoxes ??= collectMarqueeBoxes();
+        setMarquee(rect);
+        setMarqueeEnclose(enclose);
+        const scope = g.marqueeScope ?? effectiveScope(page, selection.scope);
+        const hits = marqueeIds(page, scope, rect, g.marqueeBoxes, { deep, enclose });
+        onSelection({ ...selection, ids: toggleMarqueeSelection(page, g.initialIds, hits, g.additive), scope });
     }
     function containerAt(x: number, y: number, exclude: readonly string[] = []): string {
         const excluded = new Set(exclude.flatMap(id => [id, ...descendants(page, id)]));
@@ -470,29 +578,55 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
         return nodes.map(n => {const b=box(n.id);return b?rotatedBounds(b,rotationFor(n.id)):undefined;}).filter((r): r is Rect => !!r);
     }
     function contextMenu(event: MouseEvent<HTMLDivElement>) {
-        if (editingId)
+        if (editingId || renamingArtboard)
             return;
         event.preventDefault();
-        const hits = hitIds(event.clientX, event.clientY, event.nativeEvent);
-        // A right-click inside the current selection keeps it, including locked layers hidden from hit testing.
-        const hit = hits.find(id => selectedIds.includes(id)) ?? pointerSelectionHit(page, hits, selection, selectionMode === 'direct' || event.metaKey || event.ctrlKey);
+        setCanvasHover(null);
+        const rawHits = hitIds(event.clientX, event.clientY, event.nativeEvent);
+        const ellipseContains = ellipseCheckAt(event.clientX, event.clientY);
+        const deep = selectionMode === 'direct' || event.metaKey || event.ctrlKey;
+        const resolved = resolvePointerTarget(page, rawHits, selection, deep, { ellipseContains });
+        const hit = resolved.id;
+        // Keep current selection if the right-click landed on an already-selected target;
+        // otherwise select the resolved topmost target without letting lower layers hijack it.
         if (hit && !selectedIds.includes(hit))
-            onSelection({ ...selection, ids: [hit] });
+            onSelection({ ...selection, ids: [hit], scope: resolved.scope });
         else if (!hit && selectedIds.length)
-            onSelection({ ...selection, ids: [] });
-        onContextMenu?.({ x: event.clientX, y: event.clientY, point: worldPoint(event.clientX, event.clientY), parentId: containerAt(event.clientX, event.clientY), hits });
+            onSelection({ ...selection, ids: [], scope: rootScope(page) });
+        const menuHits = rawHits.filter(id => {
+            const node = page.nodes.get(id);
+            if (!node || node.hidden || node.kind === 'Page' || node.id === 'component-editor-surface') return false;
+            return node.kind !== 'Ellipse' || ellipseContains(id);
+        });
+        onContextMenu?.({ x: event.clientX, y: event.clientY, point: worldPoint(event.clientX, event.clientY), parentId: containerAt(event.clientX, event.clientY), hits: menuHits });
     }
     function pointerDown(event: PointerEvent<HTMLDivElement>) {
         if (lastPointerDown.current === event.timeStamp)
             return;
         lastPointerDown.current = event.timeStamp;
-        if (editingId || gesture.current || (event.button !== 0 && event.button !== 1))
+        if (editingId || renamingArtboard || gesture.current || (event.button !== 0 && event.button !== 1))
             return;
-        const target = event.target as HTMLElement, handle = target.closest<HTMLElement>('[data-resize-edge]'), rotate = target.closest('[data-rotate-handle]');
+        const target = event.target as HTMLElement, handle = target.closest<HTMLElement>('[data-resize-edge]'), rotate = target.closest('[data-rotate-handle]'), label = target.closest<HTMLElement>('[data-artboard-label]');
         const deep = selectionMode === 'direct' || event.metaKey || event.ctrlKey, rawHits = hitIds(event.clientX, event.clientY, event.nativeEvent);
-        const hit = handle || rotate ? selectedIds.at(-1) ?? null : pointerSelectionHit(page, rawHits, selection, deep);
+        let hit: string | null = null;
+        let nextScope: string | null = effectiveScope(page, selection.scope);
+        if (!(panMode || event.button === 1) && !creating) {
+            if (handle || rotate) {
+                hit = selectedIds.at(-1) ?? null;
+            } else if (label) {
+                const labelId = label.dataset.artboardLabel ?? null;
+                const node = labelId ? page.nodes.get(labelId) : undefined;
+                if (!node || node.hidden || node.locked) return;
+                hit = node.id;
+                nextScope = rootScope(page);
+            } else {
+                const resolved = resolvePointerTarget(page, rawHits, selection, deep, { ellipseContains: ellipseCheckAt(event.clientX, event.clientY) });
+                hit = resolved.id;
+                nextScope = resolved.scope;
+            }
+        }
         let ids = selectedIds, intent: 'panning' | 'drawing' | 'marquee' | 'moving' | 'resizing' | 'rotating' = 'panning';
-        const g: Gesture = { pointerId: event.pointerId, phase: { state: 'idle' }, start: { x: event.clientX, y: event.clientY }, camera, members: [], patches: new Map(), additive: event.shiftKey, initialIds: [...selectedIds], duplicate: event.altKey, deep };
+        const g: Gesture = { pointerId: event.pointerId, phase: { state: 'idle' }, start: { x: event.clientX, y: event.clientY }, camera, members: [], patches: new Map(), additive: event.shiftKey, initialIds: [...selectedIds], initialScope: selection.scope, duplicate: event.altKey, deep, labelId: label ? hit ?? undefined : undefined };
         if (!(panMode || event.button === 1)) {
             if (creating) {
                 intent = 'drawing';
@@ -502,39 +636,42 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
             else if (hit) {
                 if (!handle && !rotate) {
                     ids = event.shiftKey ? toggleSelection(selectedIds, hit, true) : selectedIds.includes(hit) ? selectedIds : [hit];
-                    onSelection({ ...selection, ids });
+                    const updatedScope = event.shiftKey
+                        ? scopeForSelection(page, ids, nextScope)
+                        : selectedIds.includes(hit) ? effectiveScope(page, selection.scope) : nextScope;
+                    onSelection({ ...selection, ids, scope: updatedScope });
+                    g.clickScope = nextScope;
                 }
-                g.clickId = !event.shiftKey ? hit : undefined;
+                g.clickId = !event.shiftKey && !handle && !rotate ? hit : undefined;
                 if (!ids.includes(hit))
                     return;
                 g.members = selectionRoots(page, ids).map(id => { const world = box(id), local = localBox(id), node = page.nodes.get(id)!; return world && local ? { id, world, local, rotation: rotationFor(node.id) } : null; }).filter((m): m is Member => !!m);
-                if (g.members.some(m => {const n=page.nodes.get(m.id)!;return n.locked||n.position!=='absolute'&&!(n.parentId==='component-editor-surface'&&(handle||rotate));})) {
-                    onNotice('位置由容器布局决定；可在图层面板中调整顺序。');
-                    return;
-                }
                 if (!g.members.length)
                     return;
-                if (g.members.length > 1 && g.members.some(m => m.rotation) && handle) {
-                    onNotice('请分别缩放已旋转的图层。');
-                    return;
+                if (g.members.some(m => { const n = page.nodes.get(m.id)!; return n.locked || n.position !== 'absolute' && !(n.parentId === 'component-editor-surface' && (handle || rotate)); })) {
+                    g.moveBlocked = '位置由容器布局决定；可在图层面板中调整顺序。';
+                } else if (g.members.length > 1 && g.members.some(m => m.rotation) && handle) {
+                    g.moveBlocked = '请分别缩放已旋转的图层。';
                 }
                 intent = rotate ? 'rotating' : handle ? 'resizing' : 'moving';
-                g.bounds = contentBounds(g.members.map(m => intent==='moving'?rotatedBounds(m.world,m.rotation):m.world));
+                g.bounds = contentBounds(g.members.map(m => intent === 'moving' ? rotatedBounds(m.world, m.rotation) : m.world));
                 g.edges = Number(handle?.dataset.resizeEdge ?? 12);
             }
             else {
                 intent = 'marquee';
-                // Inside a container, clicking anywhere outside it leaves the container and picks
-                // the top-level layer under the pointer, exactly like Sketch.
-                const scope = selection.scope;
-                if (scope && !rawHits.some(id => withinScope(scope, id))) {
-                    const top = hierarchyHit(page, rawHits, null);
-                    onSelection({ ...selection, ids: top ? [top] : [], scope: null });
+                const currentScope = effectiveScope(page, selection.scope);
+                const root = rootScope(page);
+                const insideCurrentScope = !!(currentScope && currentScope !== root && rawHits.some(id => withinScope(currentScope, id)));
+                const marqueeScope = insideCurrentScope ? currentScope : root;
+                g.marqueeScope = marqueeScope;
+                if (event.shiftKey) {
+                    if (marqueeScope !== selection.scope) onSelection({ ...selection, scope: marqueeScope });
+                } else {
+                    onSelection({ ...selection, ids: [], scope: marqueeScope });
                 }
-                else if (!event.shiftKey)
-                    onSelection({ ...selection, ids: [] });
             }
         }
+        setCanvasHover(null);
         g.phase = { state: 'pressing', intent };
         gesture.current = g;
         setPhase(g.phase);
@@ -551,20 +688,12 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
     }
     function pointerMove(event: PointerEvent<HTMLDivElement>) {
         if (guideDrag.current) { updateGuideDrag(event); return; }
+        lastPointer.current = { x: event.clientX, y: event.clientY };
         const g = gesture.current;
         if (!g) {
-            if (event.altKey && selectionBox) {
-                const hit = resolveHit(page, hitIds(event.clientX, event.clientY, event.nativeEvent), selection.scope, true);
-                const other = hit && !selectedIds.includes(hit) ? box(hit) : undefined;
-                if (other) {
-                    const distances: DistanceMark[] = [];
-                    for (const [axis, a, b, c] of [[0, selectionBox.x, other.x, selectionBox.y + selectionBox.height / 2], [0, selectionBox.x + selectionBox.width, other.x + other.width, selectionBox.y + selectionBox.height / 2], [1, selectionBox.y, other.y, selectionBox.x + selectionBox.width / 2], [1, selectionBox.y + selectionBox.height, other.y + other.height, selectionBox.x + selectionBox.width / 2]])
-                        distances.push({ axis, start: Math.min(a, b), end: Math.max(a, b), cross: c });
-                    setMarks(distances);
-                }
-                else
-                    setMarks([]);
-            }
+            updateIdleHover(event.clientX, event.clientY, selectionMode === 'direct' || event.metaKey || event.ctrlKey, event.nativeEvent);
+            if (event.altKey && selectionBox)
+                updateDistanceMarks(event.clientX, event.clientY, event.nativeEvent);
             else
                 setMarks([]);
             return;
@@ -575,22 +704,18 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
         setPhase(g.phase);
         if (g.phase.state === 'pressing' || g.phase.state === 'idle')
             return;
+        if (g.moveBlocked) {
+            onNotice(g.moveBlocked);
+            cancel(false);
+            return;
+        }
         const mode = g.phase.state, delta = { x: (event.clientX - g.start.x) / g.camera.zoom, y: (event.clientY - g.start.y) / g.camera.zoom };
         if (mode === 'panning') {
             setCamera(panCamera(g.camera, { x: event.clientX - g.start.x, y: event.clientY - g.start.y }));
             return;
         }
         if (mode === 'marquee') {
-            g.last = drawingRect(worldPoint(g.start.x, g.start.y), delta);
-            setMarquee(g.last);
-            const all = new Map<string, Rect>();
-            for (const n of page.nodes.values()) {
-                const b = box(n.id);
-                if (b)
-                    all.set(n.id,rotatedBounds(b,rotationFor(n.id)));
-            }
-            const hits = marqueeIds(page, selection.scope, g.last, all, g.deep);
-            onSelection({ ...selection, ids: selectionRoots(page, [...(g.additive ? g.initialIds : []), ...hits]) });
+            applyMarquee(g, drawingRect(worldPoint(g.start.x, g.start.y), delta), selectionMode === 'direct' || event.metaKey || event.ctrlKey, event.altKey);
             return;
         }
         if (mode === 'rotating') {
@@ -659,7 +784,8 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
             }));
             setPreview(g.patches);
             if (mode === 'moving') {
-                g.reparent = event.metaKey || event.ctrlKey ? undefined : containerAt(event.clientX, event.clientY, g.members.map(m => m.id));
+                const movingArtboard = g.members.some(m => isArtboard(page, page.nodes.get(m.id)));
+                g.reparent = event.metaKey || event.ctrlKey || movingArtboard ? undefined : containerAt(event.clientX, event.clientY, g.members.map(m => m.id));
                 setDropTarget(g.reparent && g.reparent !== currentParent && g.reparent !== page.source.props.designId ? g.reparent : null);
             }
         }
@@ -683,10 +809,24 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
             return;
         }
         if (!g.patches.size) {
+            if (g.phase.state === 'pressing' && g.labelId && !g.additive) {
+                const prev = lastLabelTap.current;
+                if (prev && prev.id === g.labelId && event.timeStamp - prev.time < 450 && Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 6) {
+                    lastLabelTap.current = null;
+                    setCanvasHover(null);
+                    setRenamingArtboard(g.labelId);
+                    onSelection({ ...selection, ids: [g.labelId], scope: rootScope(page) });
+                    return;
+                }
+                lastLabelTap.current = { id: g.labelId, time: event.timeStamp, x: event.clientX, y: event.clientY };
+            } else {
+                lastLabelTap.current = null;
+            }
             if (g.phase.state === 'pressing' && g.clickId)
-                onSelection({ ...selection, ids: [g.clickId] });
+                onSelection({ ...selection, ids: [g.clickId], scope: g.clickScope ?? scopeForLayer(page, g.clickId) });
             return;
         }
+        lastLabelTap.current = null;
         const ops: SourceOperation[] = [], ids: string[] = [], mapping: Record<string, string> = {};
         if (g.duplicate && mode === 'moving') {
             for (const m of g.members)
@@ -710,12 +850,17 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
             else
                 ops.push({ type: 'set', pageId: page.id, id, styles: patch });
         }
-        if (onCommit({ label: mode === 'rotating' ? '旋转图层' : mode === 'resizing' ? '缩放图层' : g.duplicate ? '拖动复制' : '移动图层', ops }, ids) && g.reparent)
-            onSelection({ ...selection, ids, scope: g.reparent === page.source.props.designId ? null : g.reparent });
+        if (onCommit({ label: mode === 'rotating' ? '旋转图层' : mode === 'resizing' ? '缩放图层' : g.duplicate ? '拖动复制' : '移动图层', ops }, ids) && g.reparent) {
+            const reparentNode = page.nodes.get(g.reparent);
+            const nextScope = g.reparent === page.source.props.designId || g.reparent === 'component-editor-surface' || isArtboard(page, reparentNode)
+                ? rootScope(page)
+                : g.reparent;
+            onSelection({ ...selection, ids, scope: nextScope });
+        }
     }
     const editedElement = editingId ? find(editingId) : undefined, editedBox = editingId ? box(editingId) : undefined;
     const editedText = editingId === draft?.element.props.designId ? textContent(draft.element.props.children) : editingId ? textContent(page.nodes.get(editingId)?.element.props.children) : '';
-    return <div className="rea-canvas-wrap"><div ref={container} className={`rea-canvas ${panMode ? 'rea-is-hand' : creating ? 'rea-is-draw' : ''} ${phase.state === 'panning' ? 'rea-is-dragging' : ''}`} data-gesture-state={phase.state} style={background && background !== 'rgba(0, 0, 0, 0)' ? ({ '--rea-page-bg': background } as CSSProperties) : undefined} tabIndex={0} role="region" aria-label="设计画布" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={e => pointerEnd(e)} onPointerCancel={e => pointerEnd(e, true)} onContextMenu={contextMenu} onDragOver={event => {
+    return <div className="rea-canvas-wrap"><div ref={container} className={`rea-canvas ${panMode ? 'rea-is-hand' : creating ? 'rea-is-draw' : ''} ${phase.state === 'panning' ? 'rea-is-dragging' : ''}`} data-gesture-state={phase.state} style={background && background !== 'rgba(0, 0, 0, 0)' ? ({ '--rea-page-bg': background } as CSSProperties) : undefined} tabIndex={0} role="region" aria-label="设计画布" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={e => pointerEnd(e)} onPointerCancel={e => pointerEnd(e, true)} onPointerLeave={() => { lastPointer.current = null; labelHovered.current = null; setCanvasHover(null); if (!gesture.current) setMarks([]); }} onContextMenu={contextMenu} onDragOver={event => {
         if (!onDropImages || !draggingImages(event.dataTransfer)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = 'copy';
@@ -730,26 +875,31 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
         // Dropping onto a frame places the image inside it, like pasting into a container.
         onDropImages(files, worldPoint(event.clientX, event.clientY), containerAt(event.clientX, event.clientY));
     }} onLostPointerCapture={() => { if (guideDrag.current) cancelGuideDrag(); if (gesture.current)
-        cancel(true); }} onDoubleClick={event => { if (tool !== 'select' || panMode || editingId)
-        return; const hits = hitIds(event.clientX, event.clientY, event.nativeEvent), deepest = resolveHit(page, hits, selection.scope, true); if (!deepest)
-        return; const node = page.nodes.get(deepest)!; if (node.kind === 'Text') {
-        onSelection({ ...selection, ids: [deepest] });
-        onEdit(deepest);
-    }
-    else {
-        // One level per double-click, like Sketch: the layer under the pointer at the current level
-        // is entered, edited as a vector, or — when a plain shape sits inside a group — ignored so
-        // the group itself absorbs the click first.
-        const level = hierarchyHit(page, hits, selection.scope) ?? deepest, levelNode = page.nodes.get(level)!;
-        if (isVectorKind(levelNode.kind)) {
-            onSelection({ ...selection, ids: [level] });
-            editVector(level);
+        cancel(true); }} onDoubleClick={event => {
+        if (tool !== 'select' || panMode || editingId || renamingArtboard)
+            return;
+        if (document.elementsFromPoint(event.clientX, event.clientY).some(el => el instanceof Element && el.closest('[data-artboard-label]')))
+            return;
+        const rawHits = hitIds(event.clientX, event.clientY, event.nativeEvent);
+        const ellipseContains = ellipseCheckAt(event.clientX, event.clientY);
+        const deep = selectionMode === 'direct' || event.metaKey || event.ctrlKey;
+        const target = resolvePointerTarget(page, rawHits, selection, deep, { ellipseContains });
+        if (!target.id)
+            return;
+        const node = page.nodes.get(target.id)!;
+        if (node.kind === 'Text') {
+            onSelection({ ...selection, ids: [node.id], scope: scopeForLayer(page, node.id) });
+            onEdit(node.id);
+        } else if (isVectorKind(node.kind)) {
+            onSelection({ ...selection, ids: [node.id], scope: scopeForLayer(page, node.id) });
+            editVector(node.id);
+        } else if (isContainer(node)) {
+            // Strict Sketch hierarchy: one double-click drills one level into a container.
+            const inner = resolvePointerTarget(page, rawHits, { ...selection, scope: node.id }, false, { ellipseContains });
+            if (inner.id && inner.scope === node.id)
+                onSelection({ ...selection, scope: node.id, ids: [inner.id] });
         }
-        else if (isContainer(levelNode)) {
-            const child = hierarchyHit(page, hits, level);
-            onSelection({ ...selection, scope: level, ids: child ? [child] : [] });
-        }
-    } }}>
+    }}>
     <div className="rea-canvas-content-position" style={{ position: 'absolute', left: camera.x, top: camera.y }}>
       <div className="rea-canvas-content" data-camera-zoom={camera.zoom} style={{ position:'relative', transform: `scale(${camera.zoom})`, transformOrigin: '0 0' }}>
       <ShadowCanvas page={page.source} system={system} selectedId={selectedId} interactive={false} preview={preview} pathPreview={vectorEditingId&&pathDraft?{id:vectorEditingId,path:pathDraft}:null} duplicatePreview={!!gesture.current?.duplicate && phase.state === 'moving'} editingId={editingId} draft={draft} assetUrls={assetUrls} onReady={ready} onDiagnostics={onDiagnostics} zoom={camera.zoom}/>
@@ -757,12 +907,24 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
       </div>
     </div>
     <div className="rea-canvas-scene" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
-      {topNodes.filter(n => n.kind === 'Frame').map(node => { const cls = node.element.props.className ?? ''; return <button key={node.id} type="button" className={`rea-artboard-label ${selectedIds.includes(node.id) ? 'rea-active' : ''}`} hidden={camera.zoom < .25} style={{ width: 'max-content', right: 'auto', left: fixedValue(cls, 'left') ?? 0, top: (fixedValue(cls, 'top') ?? 0) - 28 / camera.zoom, transform: `scale(${1 / camera.zoom})`, transformOrigin: 'left top' }} onPointerDown={e => e.stopPropagation()} onClick={e => { if (!node.locked)
-        onSelection({ ...selection, ids: toggleSelection(selectedIds, node.id, e.shiftKey) }); }} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); if (!node.locked)
-        onSelection({ ...selection, ids: [node.id] }); onContextMenu?.({ x: e.clientX, y: e.clientY, point: worldPoint(e.clientX, e.clientY), parentId: node.parentId ?? page.source.props.designId, hits: [node.id] }); }}>{node.name}</button>; })}
+      {topNodes.filter(n => n.kind === 'Frame').map(node => {
+        const cls = node.element.props.className ?? '', patch = preview.get(node.id);
+        const left = typeof patch?.left === 'number' ? patch.left : fixedValue(cls, 'left') ?? 0;
+        const baseTop = typeof patch?.top === 'number' ? patch.top : fixedValue(cls, 'top') ?? 0;
+        if (renamingArtboard === node.id) {
+          return <div key={node.id} className="rea-artboard-label-edit" style={{ left, top: baseTop - 30 / camera.zoom, transform: `scale(${1 / camera.zoom})`, transformOrigin: 'left top' }} onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}><InlineName value={node.name} label="修改画框名称" className="rea-artboard-label-input" onCommit={name => onCommit({ label: '重命名画框', ops: [{ type: 'set', pageId: page.id, id: node.id, props: { name } }] })} onDone={() => setRenamingArtboard(null)} /></div>;
+        }
+        return <button key={node.id} type="button" data-artboard-label={node.id} className={`rea-artboard-label ${selectedIds.includes(node.id) ? 'rea-active' : ''} ${hoveredId === node.id ? 'rea-hovered' : ''}`} hidden={camera.zoom < .25} style={{ width: 'max-content', right: 'auto', left, top: baseTop - 28 / camera.zoom, transform: `scale(${1 / camera.zoom})`, transformOrigin: 'left top' }}
+          onPointerEnter={() => { labelHovered.current = node.id; if (tool === 'select' && !panMode && !gesture.current && !editingId && !vectorEditingId && !renamingArtboard && !node.locked) setCanvasHover(node.id); }}
+          onPointerLeave={() => { if (labelHovered.current === node.id) labelHovered.current = null; }}
+          onClick={e => { if (e.detail === 0 && !node.locked) onSelection({ ...selection, ids: toggleSelection(selectedIds, node.id, e.shiftKey), scope: rootScope(page) }); }}
+          onDoubleClick={e => { e.stopPropagation(); if (!node.locked && tool === 'select' && !panMode) { setCanvasHover(null); setRenamingArtboard(node.id); } }}
+          onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setCanvasHover(null); if (!node.locked && !selectedIds.includes(node.id)) onSelection({ ...selection, ids: [node.id], scope: rootScope(page) }); onContextMenu?.({ x: e.clientX, y: e.clientY, point: worldPoint(e.clientX, e.clientY), parentId: node.parentId ?? page.source.props.designId, hits: [node.id] }); }}>{node.name}</button>;
+      })}
       {drawing && <div className={`rea-drawing-preview ${tool === 'ellipse' ? 'rea-ellipse-preview' : ''}`} style={{ left: drawing.x, top: drawing.y, width: drawing.width, height: drawing.height }}/>}
-      {marquee && <div className="rea-marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.width, height: marquee.height, borderWidth: 1 / camera.zoom }}/>}
+      {marquee && <div className={`rea-marquee ${marqueeEnclose ? 'is-enclose' : ''}`} style={{ left: marquee.x, top: marquee.y, width: marquee.width, height: marquee.height, borderWidth: 1 / camera.zoom }}/>}
       {dropTarget && box(dropTarget) && <div className="rea-drop-container" style={{ left: box(dropTarget)!.x, top: box(dropTarget)!.y, width: box(dropTarget)!.width, height: box(dropTarget)!.height, borderWidth: 2 / camera.zoom }}/>}
+      {hoverBox && !creating && !panMode && !editingId && !vectorEditingId && phase.state === 'idle' && !guideView && hoverBox.id !== selectedId && (hoverSource !== 'canvas' || !selectedIds.includes(hoverBox.id)) && <div className="rea-hover-box" data-hover-id={hoverBox.id} style={{ left: hoverBox.box.x, top: hoverBox.box.y, width: hoverBox.box.width, height: hoverBox.box.height, borderWidth: 1 / camera.zoom, transform: `rotate(${hoverBox.rotation}deg)` }}/>}
       {boxes.size > 1 && [...boxes].map(([id, b]) => <div key={id} className="rea-member-box" style={{ left: b.x, top: b.y, width: b.width, height: b.height, borderWidth: 1 / camera.zoom, transform: `rotate(${rotationFor(id)}deg)` }}/>)}
       {touchedBoxes.map(({ id, box: b }) => <div key={`ai-${id}`} className="rea-ai-touched" style={{ left: b.x, top: b.y, width: b.width, height: b.height, borderWidth: 2 / camera.zoom }}/>)}
       {selectionBox && !creating && !panMode && !editingId && !vectorEditingId && <div className="rea-selection-box" style={{ left: selectionBox.x, top: selectionBox.y, width: selectionBox.width, height: selectionBox.height, borderWidth: 1 / camera.zoom, transform: `rotate(${angle}deg)` }}>
@@ -786,7 +948,7 @@ export function Canvas({ page, sourcePage, selection, selectionMode = 'hierarchy
     </div>
     {topNodes.length === 0 && !draft && <div className="rea-empty-canvas"><FrameIcon size={28} strokeWidth={1.3}/><p>按 F 创建画框</p><span>也可选择工具栏的画框工具，在画布上拖动</span></div>}
     {imageDrag && <div className="rea-canvas-drop" aria-hidden="true"><strong>松开以插入图片</strong><span>PNG、JPG、GIF、WebP、SVG</span></div>}
-    <div className="rea-canvas-hint">{panMode ? '拖动画布以平移' : creating ? '拖动绘制，也可单击创建' : selection.scope ? '已进入容器 · Esc 逐级退出' : selectionMode === 'direct' ? '单击选择图层 · 双击编辑文字 · Shift 多选' : '按层级选择 · 双击进入容器 · ⌘/Ctrl 穿透选择'}</div>
+    <div className="rea-canvas-hint">{panMode ? '拖动画布以平移' : creating ? '拖动绘制，也可单击创建' : phase.state === 'marquee' ? '拖动框选 · Alt 完全包含 · ⌘/Ctrl 穿透 · Shift 反选' : selection.scope && selection.scope !== rootScope(page) ? '已进入容器 · Esc 逐级退出' : selectionMode === 'direct' ? '单击选择图层 · 双击编辑文字 · Shift 多选' : '按层级选择 · 双击进入容器 · ⌘/Ctrl 穿透选择'}</div>
     <div className="rea-zoom-controls" aria-label="画布缩放"><IconButton label="缩小 (-)" onClick={() => zoom(1 / 1.2)} disabled={camera.zoom <= MIN_ZOOM}><Minus size={15}/></IconButton><output aria-label="当前缩放" className="rea-zoom-value">{Math.round(camera.zoom * 100)}%</output><IconButton label="放大 (+)" onClick={() => zoom(1.2)} disabled={camera.zoom >= MAX_ZOOM}><Plus size={15}/></IconButton><span className="rea-control-divider"/><IconButton label="适应全部 (Shift+1)" onClick={fit}><Maximize size={15}/></IconButton></div>
   </div>;
 }

@@ -12,6 +12,8 @@ export interface ContextMenuAction {
   danger?: boolean;
   checked?: boolean;
   submenu?: readonly ContextMenuEntry[];
+  /** Called when the menu item becomes highlighted (pointer hover or keyboard focus) or unhighlighted. */
+  onHighlight?: (active: boolean) => void;
   action?: () => void;
 }
 export type ContextMenuEntry = ContextMenuAction | 'separator';
@@ -70,6 +72,17 @@ function MenuLevel({ entries, x, y, anchorLeft, label, onClose, onDismiss }: {
   const [position, setPosition] = useState({ x, y });
   const [active, setActive] = useState(-1);
   const [submenu, setSubmenu] = useState<{ index: number; x: number; y: number; anchorLeft: number } | null>(null);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  useEffect(() => {
+    const entry = entriesRef.current[active];
+    if (!isAction(entry) || entry.disabled || !entry.onHighlight) return;
+    entry.onHighlight(true);
+    return () => {
+      const current = entriesRef.current[active];
+      if (isAction(current)) current.onHighlight?.(false);
+    };
+  }, [active]);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -112,7 +125,7 @@ function MenuLevel({ entries, x, y, anchorLeft, label, onClose, onDismiss }: {
   const openAction = openEntry && openEntry !== 'separator' ? openEntry : undefined;
   const gutter = entries.some(entry => entry !== 'separator' && entry.checked);
   return <>
-    <div ref={ref} role="menu" aria-label={label} tabIndex={-1} data-rea-context-menu="" onKeyDown={keydown} className="fixed z-50 min-w-[252px] overflow-y-auto rounded-md bg-[var(--rea-elevated)] p-1 text-xs text-[var(--rea-text)] shadow-[var(--rea-shadow-popup)] ring-1 ring-[var(--rea-border)] outline-none" style={{ left: position.x, top: position.y, maxHeight: 'calc(100dvh - 16px)', maxWidth: 'min(340px, calc(100vw - 16px))' }}>
+    <div ref={ref} role="menu" aria-label={label} tabIndex={-1} data-rea-context-menu="" onKeyDown={keydown} onPointerLeave={() => { if (!submenu) setActive(-1); }} className="fixed z-50 min-w-[252px] overflow-y-auto rounded-md bg-[var(--rea-elevated)] p-1 text-xs text-[var(--rea-text)] shadow-[var(--rea-shadow-popup)] ring-1 ring-[var(--rea-border)] outline-none" style={{ left: position.x, top: position.y, maxHeight: 'calc(100dvh - 16px)', maxWidth: 'min(340px, calc(100vw - 16px))' }}>
       {entries.map((entry, index) => entry === 'separator'
         ? <div key={`separator-${index}`} role="separator" className="my-1 h-px bg-[var(--rea-border)]" />
         : <button key={`${entry.label}-${index}`} type="button" role="menuitem" data-menu-index={index} disabled={entry.disabled} title={entry.hint} aria-haspopup={entry.submenu ? 'menu' : undefined} aria-expanded={entry.submenu ? submenu?.index === index : undefined} onPointerEnter={() => { if (entry.disabled) return; setActive(index); if (entry.submenu) open(index); else if (submenu) setSubmenu(null); }} onClick={() => activate(index)} className={`flex min-h-7 w-full items-center gap-2 rounded px-2.5 py-1 text-left disabled:opacity-40 ${active === index && !entry.disabled ? 'bg-[var(--rea-selected)] text-[var(--rea-accent)]' : ''} ${entry.danger ? 'text-[var(--rea-danger)]' : ''}`}>

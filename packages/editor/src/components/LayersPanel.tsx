@@ -11,9 +11,10 @@ export interface PageActions {
 }
 /** Where a dragged layer row lands. `anchorId` is the row the pointer released over. */
 export interface LayerDrop { parentId: string; anchorId: string | null; zone: 'before' | 'after' | 'inside' }
-export function LayersPanel({ pages, page, selectedId, selectedIds = [], onSelect, onMove, onPageChange, onClose, actions, onChange, onNodeMenu, renameRequest }: {
+export function LayersPanel({ pages, page, selectedId, selectedIds = [], hoveredId = null, onHover, onSelect, onMove, onPageChange, onClose, actions, onChange, onNodeMenu, renameRequest }: {
   pages: readonly InspectedPage[]; page: InspectedPage; selectedId: string | null;
-  selectedIds?: readonly string[]; onMove?: (ids: readonly string[], drop: LayerDrop) => void;
+  selectedIds?: readonly string[]; hoveredId?: string | null; onHover?: (id: string | null) => void;
+  onMove?: (ids: readonly string[], drop: LayerDrop) => void;
   onSelect: (ids: string[]) => void; onPageChange: (id: string) => void; onClose: () => void;
   actions: PageActions; onChange: (id: string, props: Record<string, unknown>) => void;
   onNodeMenu?: (id: string, x: number, y: number) => void;
@@ -36,10 +37,23 @@ export function LayersPanel({ pages, page, selectedId, selectedIds = [], onSelec
   const roots = surface?.children ?? page.nodes.get(page.source.props.designId)!.children;
   const order = useMemo(() => visibleLayerIds(page, roots, collapsed), [page, roots, collapsed]);
   const activeId = selectedIds.at(-1) ?? selectedId;
+  const selectionKey = selectedIds.join(',');
   useEffect(() => {
-    if (!selectedId) return;
-    setCollapsed(previous => { const next = new Set(previous); let node = page.nodes.get(selectedId); while (node?.parentId) { next.delete(node.parentId); node = page.nodes.get(node.parentId); } return next; });
-  }, [selectedId, page]);
+    const targets = selectedIds.length ? selectedIds : selectedId ? [selectedId] : [];
+    if (!targets.length) return;
+    setCollapsed(previous => {
+      let changed = false;
+      const next = new Set(previous);
+      for (const id of targets) {
+        let node = page.nodes.get(id);
+        while (node?.parentId) {
+          if (next.delete(node.parentId)) changed = true;
+          node = page.nodes.get(node.parentId);
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, [selectedId, selectionKey, page]);
   // Reveal the row that was picked last, not the first one of the selection.
   useEffect(() => { tree.current?.querySelector<HTMLElement>(`[data-layer-id="${activeId ?? ''}"]`)?.scrollIntoView({ block: 'nearest' }); }, [activeId, collapsed]);
   useEffect(() => {
@@ -120,15 +134,18 @@ export function LayersPanel({ pages, page, selectedId, selectedIds = [], onSelec
     const expanded = !collapsed.has(node.id), selected = selectedIds.includes(node.id) || selectedId === node.id;
     const controls = layerControls(node, page);
     const Icon = ({ Text: Type, Vector: PenTool, Frame, Rect: Square, Ellipse: Circle, Image, Group: Folder, Page: Frame, Line: PenTool, Polygon: PenTool, Star: PenTool } as Partial<Record<string,typeof Frame>>)[node.kind]??Folder;
-    return <li key={node.id}><div className={`rea-layer-row group ${selected ? 'rea-selected' : ''} ${node.hidden ? 'rea-layer-hidden' : ''}`} data-layer-selected={selected} data-layer-id={node.id} data-drop={drop?.id === node.id ? drop.zone : undefined} style={{ paddingLeft: 8 + depth * 14 }}
+    const hovered = hoveredId === node.id;
+    return <li key={node.id}><div className={`rea-layer-row group ${selected ? 'rea-selected' : ''} ${hovered ? 'rea-layer-hovered' : ''} ${node.hidden ? 'rea-layer-hidden' : ''}`} data-layer-selected={selected} data-layer-hovered={hovered || undefined} data-layer-id={node.id} data-drop={drop?.id === node.id ? drop.zone : undefined} style={{ paddingLeft: 8 + depth * 14 }}
+      onPointerEnter={() => onHover?.(node.id)}
+      onClick={event => { if (renaming === node.id || (event.target as HTMLElement).closest('input')) return; select(event, node.id); }}
       onContextMenu={event => { if (!onNodeMenu) return; event.preventDefault(); event.stopPropagation(); if (!selected) onSelect([node.id]); onNodeMenu(node.id, event.clientX, event.clientY); }}
       draggable={!node.locked && renaming !== node.id} onDragStart={event => startDrag(event, node)} onDragEnd={endDrag}
       onDragOver={event => { const ids=draggedLayers.current;if(!ids.length||node.locked||ids.includes(node.id)||ids.some(id=>descendants(page,id).includes(node.id)))return;event.preventDefault();event.stopPropagation();const bounds=event.currentTarget.getBoundingClientRect(),ratio=(event.clientY-bounds.top)/bounds.height;setDrop({id:node.id,zone:isContainer(node)&&ratio>.25&&ratio<.75?'inside':ratio<.5?'before':'after'});event.dataTransfer.dropEffect='move'; }}
       onDrop={event => { event.preventDefault();event.stopPropagation();if(!drop||drop.id!==node.id)return;dropOn(node, drop.zone); }}>
-      {node.children.length ? <button type="button" className="inline-flex h-8 w-4 shrink-0 items-center" aria-label={`${expanded ? '折叠' : '展开'} ${node.name}`} aria-expanded={expanded} onClick={() => toggle(node.id)}>{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</button> : <span className="w-4 shrink-0" />}
+      {node.children.length ? <button type="button" className="inline-flex h-8 w-4 shrink-0 items-center" aria-label={`${expanded ? '折叠' : '展开'} ${node.name}`} aria-expanded={expanded} onClick={event => { event.stopPropagation(); toggle(node.id); }}>{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</button> : <span className="w-4 shrink-0" />}
       <Icon size={14} className="shrink-0 text-[var(--rea-muted)]" />
-      {renaming === node.id ? <InlineName value={node.name} label="修改图层名称" onCommit={name => onChange(node.id, { name })} onDone={() => setRenaming(null)} /> : <button type="button" data-layer-name="" className="h-8 min-w-0 flex-1 truncate px-2 text-left text-xs" title={node.name} aria-pressed={selected} onClick={event => select(event, node.id)} onDoubleClick={() => { if (!node.locked) setRenaming(node.id); }}>{node.name}</button>}
-      <div className="flex shrink-0 items-center"><IconButton label={`${node.hidden ? '显示' : '隐藏'} ${node.name}${controls.hidden.hint ? `（${controls.hidden.hint}）` : ''}`} disabled={controls.hidden.disabled} className={`size-6! ${node.hidden ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`} onClick={() => onChange(node.id, { hidden: !node.element.props.hidden })}>{node.hidden ? <EyeOff size={12} /> : <Eye size={12} />}</IconButton><IconButton label={`${node.locked ? '解锁' : '锁定'} ${node.name}${controls.locked.hint ? `（${controls.locked.hint}）` : ''}`} disabled={controls.locked.disabled} className={`size-6! ${node.locked ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`} onClick={() => onChange(node.id, { locked: !node.element.props.locked })}>{node.locked ? <LockKeyhole size={12} /> : <LockKeyholeOpen size={12} />}</IconButton></div>
+      {renaming === node.id ? <InlineName value={node.name} label="修改图层名称" onCommit={name => onChange(node.id, { name })} onDone={() => setRenaming(null)} /> : <button type="button" data-layer-name="" className="h-8 min-w-0 flex-1 truncate px-2 text-left text-xs" title={node.name} aria-pressed={selected} onClick={event => { event.stopPropagation(); select(event, node.id); }} onDoubleClick={() => { if (!node.locked) setRenaming(node.id); }}>{node.name}</button>}
+      <div className="flex shrink-0 items-center"><IconButton label={`${node.hidden ? '显示' : '隐藏'} ${node.name}${controls.hidden.hint ? `（${controls.hidden.hint}）` : ''}`} disabled={controls.hidden.disabled} className={`size-6! ${node.hidden ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`} onClick={event => { event.stopPropagation(); onChange(node.id, { hidden: !node.element.props.hidden }); }}>{node.hidden ? <EyeOff size={12} /> : <Eye size={12} />}</IconButton><IconButton label={`${node.locked ? '解锁' : '锁定'} ${node.name}${controls.locked.hint ? `（${controls.locked.hint}）` : ''}`} disabled={controls.locked.disabled} className={`size-6! ${node.locked ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`} onClick={event => { event.stopPropagation(); onChange(node.id, { locked: !node.element.props.locked }); }}>{node.locked ? <LockKeyhole size={12} /> : <LockKeyholeOpen size={12} />}</IconButton></div>
     </div>{expanded && node.children.length > 0 && <ul>{[...node.children].reverse().map(id => row(page.nodes.get(id)!, depth + 1))}</ul>}</li>;
   }
   return <Panel className="h-full" aria-label="图层面板"><div className="flex h-11 shrink-0 items-center gap-2 px-3"><button type="button" className="flex flex-1 items-center gap-2 text-xs font-semibold" aria-expanded={!pagesCollapsed} onClick={() => setPagesCollapsed(!pagesCollapsed)}>{pagesCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}页面</button><IconButton label="新增页面" onClick={actions.add}><Plus size={14} /></IconButton><IconButton label="关闭图层面板" className="rea-mobile-only" onClick={onClose}><X size={14} /></IconButton></div>
@@ -136,7 +153,7 @@ export function LayersPanel({ pages, page, selectedId, selectedIds = [], onSelec
       {renaming === item.id ? <InlineName value={item.name} label="修改页面名称" onCommit={name => actions.rename(item.id, name)} onDone={() => setRenaming(null)} /> : <button type="button" aria-current={page.id === item.id ? 'page' : undefined} className="flex h-full min-w-0 flex-1 items-center gap-2 px-3 text-left text-xs" onClick={() => onPageChange(item.id)} onDoubleClick={() => setRenaming(item.id)}><span className={`size-1.5 shrink-0 rounded-sm ${page.id === item.id ? 'bg-[var(--rea-accent)]' : 'bg-slate-400'}`} /><span className="truncate">{item.name}</span></button>}
       <Menu label={`${item.name} 页面操作`} className="px-1! opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" items={menu(item.id)}><MoreHorizontal size={14} /></Menu></div>)}</nav><SplitPane label="调整页面面板高度" horizontal value={pageHeight} onChange={setPageHeight} min={64} max={320} /></>}
     <div className="flex h-11 shrink-0 items-center justify-between border-t border-[var(--rea-border)] px-4 text-xs"><h2 className="font-semibold">图层</h2><span className="text-[var(--rea-muted)]">{page.nodes.size - (surface?2:1)}</span></div>
-    <div ref={tree} className="min-h-0 flex-1 overflow-auto pb-4" aria-label="图层" onKeyDown={keyDown} onDragOver={event=>{if(draggedLayers.current.length&&event.target===event.currentTarget){event.preventDefault();setDrop(null);}}} onDrop={event=>{if(event.target!==event.currentTarget||!draggedLayers.current.length)return;event.preventDefault();const ids=draggedLayers.current;endDrag();if(ids.length)onMove?.(ids,{parentId:page.source.props.designId,anchorId:null,zone:'after'});}}><ul>{[...roots].reverse().map(id => row(page.nodes.get(id)!, 0))}</ul>{page.nodes.size === 1 && <p className="px-4 py-6 text-xs leading-6 text-[var(--rea-muted)]">还没有图层。按 F 创建第一个画框。</p>}</div>
+    <div ref={tree} className="min-h-0 flex-1 overflow-auto pb-4" aria-label="图层" onPointerLeave={() => onHover?.(null)} onKeyDown={keyDown} onDragOver={event=>{if(draggedLayers.current.length&&event.target===event.currentTarget){event.preventDefault();setDrop(null);}}} onDrop={event=>{if(event.target!==event.currentTarget||!draggedLayers.current.length)return;event.preventDefault();const ids=draggedLayers.current;endDrag();if(ids.length)onMove?.(ids,{parentId:page.source.props.designId,anchorId:null,zone:'after'});}}><ul>{[...roots].reverse().map(id => row(page.nodes.get(id)!, 0))}</ul>{page.nodes.size === 1 && <p className="px-4 py-6 text-xs leading-6 text-[var(--rea-muted)]">还没有图层。按 F 创建第一个画框。</p>}</div>
     {context && <MenuPopup label="页面操作" items={menu(context.id)} x={context.x} y={context.y} onClose={() => setContext(null)} />}
     {deleting && <Dialog title="删除页面" onClose={() => setDeleting(null)}><p className="text-sm leading-7">删除「{deleting.name}」？将删除其中 {[...deleting.nodes.values()].filter(n => n.kind === 'Frame' && n.parentId === deleting.source.props.designId).length} 个画框及所有图层。可通过撤销恢复。</p><div className="mt-5 flex justify-end gap-2"><Button onClick={() => setDeleting(null)}>取消</Button><Button className="text-[var(--rea-danger)]" onClick={() => { actions.remove(deleting.id); setDeleting(null); }}>确认删除页面</Button></div></Dialog>}
   </Panel>;

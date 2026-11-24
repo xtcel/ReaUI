@@ -9,6 +9,7 @@ interface GeometryExports extends WebAssembly.Exports {
   snap_coordinate: (value: number, grid: number) => number;
   rect_component: (index: number, ax: number, ay: number, bx: number, by: number) => number;
   resize_component: (index: number, x: number, y: number, w: number, h: number, dx: number, dy: number, edges: number) => number;
+  ellipse_hit: (px: number, py: number, x: number, y: number, w: number, h: number) => number;
   fit_pencil: (input: number, count: number, tolerance: number, output: number, capacity: number) => number;
 }
 let wasm: GeometryExports | undefined;
@@ -30,6 +31,14 @@ export function drawRect(ax: number, ay: number, bx: number, by: number): Rect {
 }
 export function resizeRect(rect: Rect, dx: number, dy: number, edges: number): Rect {
   return rectFrom([0, 1, 2, 3].map(i => core().resize_component(i, rect.x, rect.y, rect.width, rect.height, dx, dy, edges)));
+}
+export function ellipseHit(px: number, py: number, rect: Rect): boolean {
+  const fn = core().ellipse_hit;
+  if (typeof fn === 'function') return fn(px, py, rect.x, rect.y, rect.width, rect.height) !== 0;
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  const nx = (px - rect.x - rect.width / 2) / (rect.width / 2);
+  const ny = (py - rect.y - rect.height / 2) / (rect.height / 2);
+  return nx * nx + ny * ny <= 1;
 }
 export interface Guide { axis: number; coordinate: number; start: number; end: number }
 export interface DistanceMark { axis: number; start: number; end: number; cross: number }

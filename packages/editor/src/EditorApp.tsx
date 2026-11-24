@@ -31,7 +31,7 @@ import { EditorShell } from './components/EditorShell';
 import { Button, ContextMenu, Dialog, IconButton, InlineName, Menu, Panel, Tabs, ThemeButton } from './ui';
 import { useDocument } from './session/useDocument';
 import type { DocumentModel } from './session/useDocument';
-import { descendants, emptySelection, isContainer, navigateSelection, scopedChildren, selectionRoots } from './session/selection';
+import { descendants, emptySelection, isContainer, navigateSelection, rootScope, scopeForLayer, scopeForSelection, selectAllIds, selectionRoots } from './session/selection';
 import type { SelectionMode, SelectionState } from './session/selection';
 import { copyFragment, FRAGMENT_MIME, preparePaste, readClipboard, rewriteClipboardAssets, clipboardAssetPaths } from './session/clipboard';
 import type { ClipboardFragment } from './session/clipboard';
@@ -90,6 +90,14 @@ function DocumentEditor({ model, current, onHome, agent, onEditSystem, systemCho
   }
   // Sketch selects the outermost layer in the current scope; double-click drills one level in.
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('hierarchy');
+  const [hovered, setHovered] = useState<{ id: string; source: 'canvas' | 'layers' | 'menu' } | null>(null);
+  const updateHover = useCallback((source: 'canvas' | 'layers' | 'menu', id: string | null) => {
+    setHovered(previous => {
+      if (!id) return previous?.source === source ? null : previous;
+      if (previous?.id === id && previous.source === source) return previous;
+      return { id, source };
+    });
+  }, []);
   const [agentRefs, setAgentRefs] = useState<AgentRef[]>([]);
   const [agentTouched, setAgentTouched] = useState<readonly string[]>([]);
   const [contextMenu, setContextMenu] = useState<CanvasMenuRequest | null>(null);
@@ -134,10 +142,14 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
   }
   const selectedIds = selection.pageId === page.id ? selection.ids.filter(id => page.nodes.has(id)) : [];
   const selected = selectedIds.length === 1 ? page.nodes.get(selectedIds[0]) : undefined;
+  const hoveredId = hovered && page.nodes.has(hovered.id) ? hovered.id : null;
+  const hoverSource = hoveredId ? hovered!.source : null;
+  useEffect(() => { setHovered(null); }, [page.id, editingComponent]);
   // 导出范围只有选中的最外层图层；文件数供菜单与对话框显示，无选区时入口不可用。
   const exportCount = selectionRoots(page, selectedIds)
     .filter(id => { const node = page.nodes.get(id); return node && !node.hidden; }).length;
-  function setSelectedId(id: string | null) { setSelection({ ...selection, pageId: page.id, ids: id ? [id] : [] }); }
+  function setSelectedId(id: string | null) { setSelection({ ...selection, pageId: page.id, ids: id ? [id] : [], scope: id ? (page.nodes.has(id) ? scopeForLayer(page, id) : selection.scope) : rootScope(page) }); }
+  function selectFromLayers(ids: string[]) { setSelection({ ...selection, pageId: page.id, ids, scope: scopeForSelection(page, ids, selection.scope) }); }
   const propertyPanel = usePropertyPanel(page, selectedIds, model.transact);
   const sourcePage = useMemo(() => inspectPage((editingComponent ? current.componentPages.get(editingComponent) : current.pages.get(page.id))!.source), [current, editingComponent, page.id]);
   const canvasPage = useMemo(() => {
@@ -201,7 +213,7 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
       setEditingComponent(null); setEditingId(null); setTextDraft(null);
       if (parsed.page.id !== page.id) setPageId(parsed.page.id);
       agentFocus.current = true;
-      setSelection({ pageId: parsed.page.id, ids: [designId], scope: null });
+      setSelection({ pageId: parsed.page.id, ids: [designId], scope: scopeForLayer(parsed.page, designId) });
       view('selection');
       return;
     }
@@ -458,22 +470,23 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
     if(!ids.length)model.setNotice('请选择组件实例。');
     for(const id of ids)separateInstance(id);
   }
-  function selectLayer(id:string) { setSelection({...selection,pageId:page.id,ids:[id]}); }
+  function selectLayer(id:string) { updateHover('menu', null); setSelection({...selection,pageId:page.id,ids:[id],scope:scopeForLayer(page,id)}); }
   function openLayerMenu(id:string,x:number,y:number) {
     // Right-clicking a layer that is already selected keeps the whole selection, like Sketch.
-    if(!selectedIds.includes(id))setSelection({...selection,pageId:page.id,ids:[id]});
+    if(!selectedIds.includes(id))setSelection({...selection,pageId:page.id,ids:[id],scope:scopeForLayer(page,id)});
     const rect=canvas.current?.box(id);
     setContextMenu({x,y,point:rect?{x:rect.x+rect.width/2,y:rect.y+rect.height/2}:canvas.current?.viewportCenter()??{x:0,y:0},parentId:page.nodes.get(id)?.parentId??page.source.props.designId,hits:[id]});
   }
   const menuActions = contextMenu && selectedIds.length ? {
     select: selectLayer,
+    hover: (id: string | null) => updateHover('menu', id),
     rename: () => { const id=selectedIds.at(-1); if(!id)return; setLeftTab('layers'); renameSerial.current+=1; setRenameRequest({ id, serial: renameSerial.current }); },
     copy: copySelection, pasteHere: () => pasteHere(contextMenu), pasteReplace, copyAsCode: copySelectionCode, copyAsClasses: copySelectionClasses,
     reorder, group, ungroup, autoLayout: addAutoLayout, createComponent, detach: detachInstances, toggleHidden, toggleLock, flip, remove,
   } : null;
   const canvasMenuActions = contextMenu ? {
     pasteHere: () => pasteHere(contextMenu),
-    selectAll: () => setSelection({ ...selection, ids: scopedChildren(page, selection.scope) }),
+    selectAll: () => { const ids = selectAllIds(page, selection); setSelection({ ...selection, ids, scope: scopeForSelection(page, ids, selection.scope) }); },
     fit: () => view('fit'), actual: () => view('actual'),
     showRulers: viewPrefs.showRulers, showGuides: viewPrefs.showGuides, guideCount: guides.length,
     toggleRulers: () => viewPrefs.setShowRulers(!viewPrefs.showRulers),
@@ -584,7 +597,7 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
         if(key==='r'&&event.shiftKey){event.preventDefault();pasteReplace();return;}
         // Sketch uses Control-R; ⌘R stays with the browser.
         if(key==='r'&&event.ctrlKey&&!event.metaKey){event.preventDefault();viewPrefs.setShowRulers(!viewPrefs.showRulers);return;}
-        if(key==='a'){event.preventDefault();setSelection({...selection,ids:scopedChildren(page,selection.scope)});return;}
+        if(key==='a'){event.preventDefault();const ids=selectAllIds(page,selection);setSelection({...selection,ids,scope:scopeForSelection(page,ids,selection.scope)});return;}
         if(key==='g'){event.preventDefault();if(event.shiftKey)ungroup();else group(event.altKey?'Frame':'Group');return;}
         if(key==='d'){event.preventDefault();duplicate();return;}
         if(event.code==='BracketRight'||event.code==='BracketLeft'){event.preventDefault();reorder(event.code==='BracketRight',event.altKey);return;}
@@ -672,15 +685,15 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
     ]}><span className="text-xs">视图</span><ChevronDown size={12} /></Menu>
     <Menu label={`缩放 ${zoom}%`} items={[{ label: '放大', shortcut: '+', action: () => view('in') }, { label: '缩小', shortcut: '−', action: () => view('out') }, { label: '缩放到 100%', shortcut: 'Shift+0', action: () => view('actual') }, { label: '适应全部', shortcut: 'Shift+1', action: () => view('fit') }, { label: '适应选中', shortcut: 'Shift+2', disabled: !selectedIds.length, action: () => view('selection') }]}><span className="min-w-9 text-right font-mono text-[11px]">{zoom}%</span><ChevronDown size={12} /></Menu></div>
   </>;
-  return <><EditorShell toolbar={toolbar} panel={panel} onClose={() => setPanel(null)} left={<div className="rea-left-content"><div className="rea-left-tabs"><Tabs value={leftTab} onChange={setLeftTab} tabs={[{id:'layers',label:'图层'},{id:'assets',label:'资源'}]}/><IconButton label="关闭图层面板" className="rea-mobile-only" onClick={() => setPanel(null)}><X size={14}/></IconButton></div><div className="rea-left-panel-body">{leftTab==='layers'?<LayersPanel pages={pages} page={page} selectedId={selectedIds.at(-1) ?? null} selectedIds={selectedIds} onSelect={ids => setSelection({ ...selection, pageId: page.id, ids })} onMove={moveLayers} renameRequest={renameRequest ?? undefined} onPageChange={changePage} actions={actions} onChange={(id, props) => properties(id, props)} onNodeMenu={openLayerMenu} onClose={() => setPanel(null)} />:<ComponentAssets session={current} model={model} onInsert={insertComponent} onEdit={editComponent} onCreate={createComponent}/>}</div></div>} right={<Panel className="h-full" aria-label="右侧面板"><div className="flex"><div className="min-w-0 flex-1"><Tabs value={rightTab} onChange={setRightTab} tabs={[...(agent ? [{ id: 'agent', label: 'Agent' }] : []), { id: 'design', label: '设计' }, { id: 'inspect', label: '检查' }]} /></div><IconButton label="关闭右侧面板" className="rea-mobile-only m-1" onClick={() => setPanel(null)}><X size={14} /></IconButton></div><div role="tabpanel" id={`rea-content-${rightTab}`} aria-labelledby={`rea-tab-${rightTab}`} className="flex min-h-0 flex-1 flex-col">{rightTab === 'design' ? <><ComponentInspector session={current} pageId={page.id} nodes={selectedIds.map(id=>page.nodes.get(id)!)} editingComponent={editingComponent} onTransaction={propertyPanel.onTransaction} onCreate={createComponent} onEdit={editComponent} onDetach={separateInstance} onNotice={model.setNotice} onOpenSource={key=>run(()=>openComponentSource(key))}/>{(!editingComponent||selectedIds.length>0)&&<Inspector nodes={propertyNodes} page={page} measurements={propertyPanel.measurements} onTransaction={propertyPanel.onTransaction} onPreview={propertyPanel.onPreview} onEditVector={id=>canvas.current?.editVector(id)} onReplaceImage={replaceImage} onImportFillImage={importFillImage} onImportFont={importFont} assetUrls={model.assetUrls} onCreateBoard={() => create('board', { x: 0, y: 0, width: 960, height: 640 })} />}{exportCount>0&&<ExportPanel onExport={exportImages}/>}</> : rightTab === 'inspect' ? <InspectPanel parsed={parsed} selectedId={selected?.id ?? null} /> : null}{agent && <div className="rea-agent-container" hidden={rightTab !== 'agent'}>{agent(agentContext)}</div>}</div></Panel>}>
+  return <><EditorShell toolbar={toolbar} panel={panel} onClose={() => setPanel(null)} left={<div className="rea-left-content"><div className="rea-left-tabs"><Tabs value={leftTab} onChange={setLeftTab} tabs={[{id:'layers',label:'图层'},{id:'assets',label:'资源'}]}/><IconButton label="关闭图层面板" className="rea-mobile-only" onClick={() => setPanel(null)}><X size={14}/></IconButton></div><div className="rea-left-panel-body">{leftTab==='layers'?<LayersPanel pages={pages} page={page} selectedId={selectedIds.at(-1) ?? null} selectedIds={selectedIds} hoveredId={hoveredId} onHover={id => updateHover('layers', id)} onSelect={selectFromLayers} onMove={moveLayers} renameRequest={renameRequest ?? undefined} onPageChange={changePage} actions={actions} onChange={(id, props) => properties(id, props)} onNodeMenu={openLayerMenu} onClose={() => setPanel(null)} />:<ComponentAssets session={current} model={model} onInsert={insertComponent} onEdit={editComponent} onCreate={createComponent}/>}</div></div>} right={<Panel className="h-full" aria-label="右侧面板"><div className="flex"><div className="min-w-0 flex-1"><Tabs value={rightTab} onChange={setRightTab} tabs={[...(agent ? [{ id: 'agent', label: 'Agent' }] : []), { id: 'design', label: '设计' }, { id: 'inspect', label: '检查' }]} /></div><IconButton label="关闭右侧面板" className="rea-mobile-only m-1" onClick={() => setPanel(null)}><X size={14} /></IconButton></div><div role="tabpanel" id={`rea-content-${rightTab}`} aria-labelledby={`rea-tab-${rightTab}`} className="flex min-h-0 flex-1 flex-col">{rightTab === 'design' ? <><ComponentInspector session={current} pageId={page.id} nodes={selectedIds.map(id=>page.nodes.get(id)!)} editingComponent={editingComponent} onTransaction={propertyPanel.onTransaction} onCreate={createComponent} onEdit={editComponent} onDetach={separateInstance} onNotice={model.setNotice} onOpenSource={key=>run(()=>openComponentSource(key))}/>{(!editingComponent||selectedIds.length>0)&&<Inspector nodes={propertyNodes} page={page} measurements={propertyPanel.measurements} onTransaction={propertyPanel.onTransaction} onPreview={propertyPanel.onPreview} onEditVector={id=>canvas.current?.editVector(id)} onReplaceImage={replaceImage} onImportFillImage={importFillImage} onImportFont={importFont} assetUrls={model.assetUrls} onCreateBoard={() => create('board', { x: 0, y: 0, width: 960, height: 640 })} />}{exportCount>0&&<ExportPanel onExport={exportImages}/>}</> : rightTab === 'inspect' ? <InspectPanel parsed={parsed} selectedId={selected?.id ?? null} /> : null}{agent && <div className="rea-agent-container" hidden={rightTab !== 'agent'}>{agent(agentContext)}</div>}</div></Panel>}>
     {editingComponent&&<div className="rea-component-breadcrumb"><Button onClick={()=>changePage(pageId)}>返回页面</Button><span>{current.components.get(editingComponent)?.props.name??'主组件'}</span>{current.components.get(editingComponent)?.props.library&&<span>库组件 · 只读预览</span>}</div>}
-    <Canvas page={canvasPage} sourcePage={sourcePage} selection={selection} selectionMode={selectionMode} onSelection={setSelection} tool={tool} viewCommand={viewCommand} onZoom={setZoom} onCreate={create} onToolChange={chooseTool} onCommit={commit} assetUrls={model.assetUrls} system={model.current?.system ?? null} onDiagnostics={diagnostics} onMeasure={measure} onNotice={model.setNotice} apiRef={canvas} editingId={editingId} draft={textDraft ? {parentId:textDraft.parentId,element:createElement(Text,{designId:textDraft.id,className:textDraft.className,children:'文字'})} : null} onEdit={setEditingId} onTextFinish={finishText} touched={agentTouched} agentRefs={agentRefs.filter(ref => ref.pageId === page.id).map(ref => ref.designId)} onAgentRefs={agent ? toggleSelectionRefs : undefined} onContextMenu={setContextMenu} onDropImages={(files, point, parentId) => run(() => insertImages(files, point, parentId))} showRulers={viewPrefs.showRulers} showGuides={viewPrefs.showGuides} guides={guides} onGuidesChange={setGuides} onGuideContextMenu={openGuideMenu} onRevealGuides={() => { if (!viewPrefs.showGuides) viewPrefs.setShowGuides(true); }} onRulerContextMenu={openRulerMenu} />
+    <Canvas page={canvasPage} sourcePage={sourcePage} selection={selection} selectionMode={selectionMode} onSelection={setSelection} hoveredId={hoveredId} hoverSource={hoverSource} onHover={id => updateHover('canvas', id)} tool={tool} viewCommand={viewCommand} onZoom={setZoom} onCreate={create} onToolChange={chooseTool} onCommit={commit} assetUrls={model.assetUrls} system={model.current?.system ?? null} onDiagnostics={diagnostics} onMeasure={measure} onNotice={model.setNotice} apiRef={canvas} editingId={editingId} draft={textDraft ? {parentId:textDraft.parentId,element:createElement(Text,{designId:textDraft.id,className:textDraft.className,children:'文字'})} : null} onEdit={setEditingId} onTextFinish={finishText} touched={agentTouched} agentRefs={agentRefs.filter(ref => ref.pageId === page.id).map(ref => ref.designId)} onAgentRefs={agent ? toggleSelectionRefs : undefined} onContextMenu={setContextMenu} onDropImages={(files, point, parentId) => run(() => insertImages(files, point, parentId))} showRulers={viewPrefs.showRulers} showGuides={viewPrefs.showGuides} guides={guides} onGuidesChange={setGuides} onGuideContextMenu={openGuideMenu} onRevealGuides={() => { if (!viewPrefs.showGuides) viewPrefs.setShowGuides(true); }} onRulerContextMenu={openRulerMenu} />
     {(model.notice || warnings || model.saveStatus === 'error' || model.saveStatus === 'conflict') && <div className="rea-notice" role="alert"><span>{model.notice || warnings || saveLabels[model.saveStatus]}</span>{(model.saveStatus === 'error' || model.saveStatus === 'conflict') && <Button onClick={() => run(exportDocument)}>导出 .reaui</Button>}<IconButton label="关闭提示" onClick={() => { model.setNotice(''); setWarnings(''); }}><X size={14} /></IconButton></div>}
   </EditorShell>
   {createComponentDialog&&<Dialog title="创建组件" onClose={()=>setCreateComponentDialog(false)}><label className="rea-component-label">组件名称<input className="rea-input" autoFocus value={componentName} onChange={e=>setComponentName(e.target.value)} maxLength={120} onKeyDown={e=>{if(e.key==='Enter')confirmComponent();}}/></label><p className="rea-field-help">选中内容将成为主组件，画布当前位置保留一个关联实例。</p><div className="rea-dialog-actions"><Button onClick={()=>setCreateComponentDialog(false)}>取消</Button><Button disabled={!componentName.trim()} onClick={confirmComponent}>创建组件</Button></div></Dialog>}
   {showDocuments && <DocumentListDialog model={model} onClose={() => setShowDocuments(false)} onExport={exportDocument} />}
   {exportOpen && <ExportDialog count={exportCount} onClose={() => setExportOpen(false)} onExport={exportImages} />}
   {showSystem && <DesignSystemDialog model={model} onClose={() => setShowSystem(false)} onEdit={onEditSystem} choices={systemChoices} />}
-  {contextMenu && <ContextMenu label={contextMenu.rulerZone ? '标尺操作' : contextMenu.guideId ? '参考线操作' : menuActions ? '图层操作' : '画布操作'} x={contextMenu.x} y={contextMenu.y} entries={menuEntries} onClose={() => setContextMenu(null)} />}
-  {shortcuts && <Dialog title="快捷键一览" onClose={() => setShortcuts(false)}><dl className="grid grid-cols-[1fr_auto] gap-x-8 gap-y-3 text-xs">{[['移动 / 画框 / 文字 / 抓手', 'V / F / T / H'], ['矩形 / 椭圆', 'R / O'], ['撤销 / 重做', '⌘/Ctrl+Z / ⌘/Ctrl+Shift+Z'], ['保存 / 另存为', '⌘/Ctrl+S / ⇧⌘S'], ['适应全部 / 适应选中 / 100%', 'Shift+1 / Shift+2 / Shift+0'], ['放大 / 缩小', '+ / −'], ['平移画布', '空格+拖动 / 中键拖动'], ['移动图层 / 大步移动', '方向键 / Shift+方向键'], ['加选 / 穿透选择', 'Shift+单击 / ⌘/Ctrl+单击'], ['进入 / 父级 / 同级', 'Enter / Shift+Enter / Tab'], ['全选 / 编组 / 取消编组', '⌘/Ctrl+A / G / Shift+G'], ['用画框包裹 / 重复', '⌘/Ctrl+Alt+G / ⌘/Ctrl+D'], ['前移 / 后移 / 置顶或置底', '⌘/Ctrl+] / [ / 加 Alt'], ['复制 / 剪切 / 粘贴', '⌘/Ctrl+C / X / V'], ['显示 / 隐藏 · 锁定 / 解锁', '⇧⌘H / ⇧⌘L'], ['水平 / 垂直翻转', 'Shift+H / Shift+V'], ['自动布局 / 粘贴并替换', 'Shift+A / ⇧⌘R'], ['等比 / 中心缩放 / 旋转步长', 'Shift / Alt / Shift 15°'], ['编辑文字 / 提交 / 取消', '双击或 Enter / ⌘/Ctrl+Enter / Esc'], ['直角 / 圆角切换', '双击圆角'], ['显示 / 隐藏标尺', '⌃R'], ['删除图层 / 取消手势', 'Delete / Esc']].map(([label, key]) => <div key={label} className="contents"><dt>{label}</dt><dd className="text-right text-[var(--rea-muted)]">{key}</dd></div>)}</dl></Dialog>}</>;
+  {contextMenu && <ContextMenu label={contextMenu.rulerZone ? '标尺操作' : contextMenu.guideId ? '参考线操作' : menuActions ? '图层操作' : '画布操作'} x={contextMenu.x} y={contextMenu.y} entries={menuEntries} onClose={() => { setContextMenu(null); updateHover('menu', null); }} />}
+  {shortcuts && <Dialog title="快捷键一览" onClose={() => setShortcuts(false)}><dl className="grid grid-cols-[1fr_auto] gap-x-8 gap-y-3 text-xs">{[['移动 / 画框 / 文字 / 抓手', 'V / F / T / H'], ['矩形 / 椭圆', 'R / O'], ['撤销 / 重做', '⌘/Ctrl+Z / ⌘/Ctrl+Shift+Z'], ['保存 / 另存为', '⌘/Ctrl+S / ⇧⌘S'], ['适应全部 / 适应选中 / 100%', 'Shift+1 / Shift+2 / Shift+0'], ['放大 / 缩小', '+ / −'], ['平移画布', '空格+拖动 / 中键拖动'], ['移动图层 / 大步移动', '方向键 / Shift+方向键'], ['加选 / 穿透选择', 'Shift+单击 / ⌘/Ctrl+单击'], ['框选：包含 / 穿透 / 反选', 'Alt / ⌘/Ctrl / Shift+拖动'], ['进入 / 父级 / 同级', 'Enter / Shift+Enter / Tab'], ['全选 / 编组 / 取消编组', '⌘/Ctrl+A / G / Shift+G'], ['用画框包裹 / 重复', '⌘/Ctrl+Alt+G / ⌘/Ctrl+D'], ['前移 / 后移 / 置顶或置底', '⌘/Ctrl+] / [ / 加 Alt'], ['复制 / 剪切 / 粘贴', '⌘/Ctrl+C / X / V'], ['显示 / 隐藏 · 锁定 / 解锁', '⇧⌘H / ⇧⌘L'], ['水平 / 垂直翻转', 'Shift+H / Shift+V'], ['自动布局 / 粘贴并替换', 'Shift+A / ⇧⌘R'], ['等比 / 中心缩放 / 旋转步长', 'Shift / Alt / Shift 15°'], ['编辑文字 / 提交 / 取消', '双击或 Enter / ⌘/Ctrl+Enter / Esc'], ['直角 / 圆角切换', '双击圆角'], ['显示 / 隐藏标尺', '⌃R'], ['删除图层 / 取消手势', 'Delete / Esc']].map(([label, key]) => <div key={label} className="contents"><dt>{label}</dt><dd className="text-right text-[var(--rea-muted)]">{key}</dd></div>)}</dl></Dialog>}</>;
 }

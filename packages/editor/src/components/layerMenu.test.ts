@@ -36,11 +36,18 @@ describe('layer context menu', () => {
     expect(entry(entries, '粘贴以替换').shortcut).toBe('Shift+Mod+R');
     expect(entry(entries, '删除')).toMatchObject({ danger: true, shortcut: 'Backspace' });
   });
-  it('lists the layers under the pointer and marks the selected one', () => {
-    const entries = layerMenu(page(), ['card-rect'], ['avatar-ellipse', 'card-rect'], actions());
+  it('lists the layers under the pointer, marks the selected one, and previews on highlight', () => {
+    const hover = vi.fn();
+    const entries = layerMenu(page(), ['card-rect'], ['avatar-ellipse', 'card-rect'], { ...actions(), hover });
     const submenu = entry(entries, '选择图层').submenu!;
     expect(submenu.map(item => (item === 'separator' ? '—' : item.label))).toEqual(['圆形头像', '卡片矩形']);
     expect(submenu.filter(item => item !== 'separator' && item.checked).map(item => (item as { label: string }).label)).toEqual(['卡片矩形']);
+    const first = submenu[0];
+    if (first !== 'separator') {
+      first.onHighlight?.(true);
+      first.onHighlight?.(false);
+    }
+    expect(hover.mock.calls).toEqual([['avatar-ellipse'], [null]]);
   });
   it('locks layer commands while every selected layer is locked', () => {
     const locked = new DocumentSession(createDefaultV2Document().files).commit({ label: 'lock', ops: [{ type: 'set', pageId: 'main', id: 'card-rect', props: { locked: true } }] }).pages.get('main')!.page;
