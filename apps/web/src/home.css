@@ -52,6 +52,7 @@
 .home-breadcrumb strong { color:var(--rea-text); font-weight:500; }
 .home-local-indicator { margin-left:auto; display:flex; align-items:center; gap:7px; font-size:11px; color:var(--rea-muted); white-space:nowrap; }
 .home-local-indicator > i { width:5px; height:5px; border-radius:50%; background:var(--rea-online); }
+.home-open-file { white-space:nowrap; }
 .home-content { flex:1; min-height:0; overflow:auto; outline:none; scroll-padding-top:24px; }
 .home-overview { padding:0 48px; max-width:1200px; margin:0 auto; }
 .home-idea { max-width:760px; margin:76px auto 0; }
@@ -340,6 +341,7 @@
 @media (width <= 760px) {
   .home-shell { grid-template-columns:minmax(0,1fr); }.home-sidebar { display:none; }.home-topbar { padding:0 19px 0 11px; height:58px; gap:8px; }
   .home-mobile-menu,.home-mobile-close { display:block; }.home-local-indicator { font-size:10px; }.home-breadcrumb { gap:8px; font-size:11px; }
+  .home-open-file { padding:6px 9px; }.home-open-file span { display:none; }
   .home-mobile-nav[open] { display:block; position:fixed; inset:0 auto 0 0; width:min(284px,85vw); height:100dvh; max-height:100dvh; max-width:85vw; margin:0; border:0; padding:0; color:var(--rea-text); background:var(--rea-chrome); }
   .home-mobile-nav::backdrop { background:var(--rea-scrim); }.home-mobile-nav-inner { display:flex; flex-direction:column; height:100%; padding:0 12px 16px; }
   .home-brand { height:80px; padding:0 10px; }.home-brand-label { font-size:11px; }

@@ -1,10 +1,17 @@
 import { AGENT_SESSIONS_FILE } from '@rea/document';
+import { parseConfirmation } from './generation';
+import type { AgentConfirmationRequest, AgentConfirmationResponse } from './generation';
 
 /** A canvas element the user attached to a turn as its edit scope; the whole subtree is included. */
 export interface AgentRef {
   pageId: string; designId: string; kind: string; name: string;
 }
-export type AgentTurnState = 'running' | 'completed' | 'failed' | 'cancelled';
+export type AgentTurnState = 'running' | 'awaiting_confirmation' | 'completed' | 'failed' | 'cancelled';
+export interface AgentConfirmationRecord {
+  request: AgentConfirmationRequest;
+  response: AgentConfirmationResponse;
+  decidedAt: string;
+}
 /** Which design system version produced this turn. Drafts carry revision: null. */
 export interface AgentSystemRef { id: string; revision: number | null; hash: string; draft: boolean }
 export interface AgentTurn {
@@ -16,6 +23,8 @@ export interface AgentTurn {
   /** Changed nodes outside the referenced scope; shown as a warning, never blocking. */
   outside?: AgentRef[];
   system?: AgentSystemRef;
+  pendingConfirmation?: AgentConfirmationRequest;
+  confirmations?: AgentConfirmationRecord[];
 }
 export interface AgentSession {
   id: string; title: string; createdAt: string; updatedAt: string; turns: AgentTurn[];
@@ -28,7 +37,7 @@ export const MAX_TURNS = 40;
 export const MAX_EVENTS = 80;
 export const MAX_STORE_BYTES = 384 * 1024;
 export const DEFAULT_SESSION_TITLE = '新会话';
-const STATES: AgentTurnState[] = ['running', 'completed', 'failed', 'cancelled'];
+const STATES: AgentTurnState[] = ['running', 'awaiting_confirmation', 'completed', 'failed', 'cancelled'];
 
 const uuid = (prefix: string) => `${prefix}_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
 const iso = (now: number) => new Date(now).toISOString();
@@ -59,6 +68,28 @@ export function normalizeSystemRef(value: unknown): AgentSystemRef | undefined {
   return { id: ref.id, revision: ref.revision ?? null, hash: ref.hash, draft: ref.draft };
 }
 
+function normalizeConfirmations(value: unknown): AgentConfirmationRecord[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const records: AgentConfirmationRecord[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Partial<AgentConfirmationRecord>;
+    const request = parseConfirmation(rec.request);
+    if (!request || !rec.response || typeof rec.response !== 'object') continue;
+    const decision = rec.response.decision;
+    if (decision !== 'confirmed' && decision !== 'cancelled') continue;
+    const response: AgentConfirmationResponse = {
+      decision,
+      ...(typeof rec.response.selectedOptionId === 'string' && rec.response.selectedOptionId ? { selectedOptionId: rec.response.selectedOptionId } : {}),
+      ...(typeof rec.response.selectedOptionLabel === 'string' && rec.response.selectedOptionLabel ? { selectedOptionLabel: rec.response.selectedOptionLabel } : {}),
+      ...(typeof rec.response.input === 'string' && rec.response.input ? { input: rec.response.input.slice(0, 2000) } : {}),
+    };
+    const decidedAt = typeof rec.decidedAt === 'string' && Number.isFinite(Date.parse(rec.decidedAt)) ? rec.decidedAt : new Date().toISOString();
+    records.push({ request, response, decidedAt });
+  }
+  return records.length ? records.slice(-16) : undefined;
+}
+
 export function normalizeTurn(value: unknown): AgentTurn | null {
   if (!value || typeof value !== 'object') return null;
   const turn = value as Partial<AgentTurn>;
@@ -67,14 +98,19 @@ export function normalizeTurn(value: unknown): AgentTurn | null {
   if (!Array.isArray(turn.files) || !turn.files.every(file => typeof file === 'string')) return null;
   if (!Array.isArray(turn.events) || !turn.events.every(event => typeof event === 'string')) return null;
   if (!turn.state || !STATES.includes(turn.state)) return null;
-  const interrupted = turn.state === 'running';
+  const pendingConfirmation = turn.state === 'awaiting_confirmation' ? (parseConfirmation(turn.pendingConfirmation) ?? undefined) : undefined;
+  const interrupted = turn.state === 'running' || (turn.state === 'awaiting_confirmation' && !pendingConfirmation);
+  const state: AgentTurnState = interrupted ? 'cancelled' : turn.state;
+  const confirmations = normalizeConfirmations(turn.confirmations);
   return {
     id: turn.id, text: turn.text, context: turn.context, model: turn.model, files: [...turn.files],
-    state: interrupted ? 'cancelled' : turn.state,
+    state,
     events: turn.events.slice(-MAX_EVENTS),
     reply: interrupted ? (turn.reply ?? '上次生成已中断。已保存的设计可以继续编辑。') : (typeof turn.reply === 'string' ? turn.reply : undefined),
     refs: normalizeRefs(turn.refs), changed: normalizeRefs(turn.changed), outside: normalizeRefs(turn.outside),
     system: normalizeSystemRef(turn.system),
+    ...(pendingConfirmation ? { pendingConfirmation } : {}),
+    ...(confirmations ? { confirmations } : {}),
   };
 }
 export function normalizeTurns(value: unknown): AgentTurn[] {

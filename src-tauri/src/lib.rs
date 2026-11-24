@@ -350,7 +350,7 @@ async fn pick_document(app: tauri::AppHandle) -> Result<Option<OpenedFile>, Stri
     let picked = app
         .dialog()
         .file()
-        .set_title("导入 REA UI 文档")
+        .set_title("打开 REA UI 文档")
         .add_filter("REA UI 文档", &["reaui", "tsx"])
         .blocking_pick_file();
     let Some(file) = picked else {

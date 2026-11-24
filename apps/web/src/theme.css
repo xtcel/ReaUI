@@ -293,6 +293,32 @@
 .rea-agent-composer .home-composer-note > span:last-child { display:none; }
 .rea-agent-spinner { animation:rea-agent-spin 1s linear infinite; }
 @keyframes rea-agent-spin { to { transform:rotate(360deg); } }
+.rea-agent-awaiting-icon { color:var(--rea-accent); margin-left:auto; }
+.rea-agent-confirm-card { display:flex; flex-direction:column; gap:10px; align-items:flex-start; margin:10px 0; padding:10px 12px; border-radius:6px; border:1px solid var(--rea-accent); background:var(--rea-selected); font-size:12px; }
+.rea-agent-confirm-card strong { display:block; margin-bottom:4px; color:var(--rea-text); font-size:12px; }
+.rea-agent-confirm-card p { margin:0; color:var(--rea-muted); font-size:11px; line-height:1.6; }
+.rea-agent-confirm-history { display:flex; flex-direction:column; gap:6px; margin:8px 0 10px; }
+.rea-agent-confirm-record { display:flex; flex-direction:column; gap:2px; padding:7px 10px; border-radius:6px; border:1px solid var(--rea-border); background:var(--rea-hover); font-size:11px; }
+.rea-agent-confirm-record strong { color:var(--rea-text); font-weight:600; }
+.rea-agent-confirm-record span { color:var(--rea-muted); line-height:1.5; }
+.rea-agent-confirm { display:flex; flex-direction:column; gap:14px; }
+.rea-agent-confirm-lead { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-radius:6px; background:var(--rea-hover); }
+.rea-agent-confirm-icon { flex-shrink:0; margin-top:2px; color:var(--rea-accent); }
+.rea-agent-confirm-message { margin:0; font-size:12px; line-height:1.7; color:var(--rea-text); white-space:pre-wrap; overflow-wrap:anywhere; }
+.rea-agent-confirm-options { display:flex; flex-direction:column; gap:8px; }
+.rea-agent-confirm-option { display:flex; gap:10px; align-items:flex-start; width:100%; padding:10px 12px; border-radius:6px; border:1px solid var(--rea-border); background:var(--rea-surface); text-align:left; transition:border-color .15s, background-color .15s; }
+.rea-agent-confirm-option:hover { border-color:var(--rea-accent); background:var(--rea-hover); }
+.rea-agent-confirm-option.is-selected { border-color:var(--rea-accent); background:var(--rea-selected); }
+.rea-agent-confirm-index { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:20px; height:20px; border-radius:4px; border:1px solid var(--rea-border); background:var(--rea-bg); color:var(--rea-muted); font-size:11px; font-weight:600; }
+.rea-agent-confirm-option.is-selected .rea-agent-confirm-index { border-color:var(--rea-accent); background:var(--rea-accent); color:#fff; }
+.rea-agent-confirm-option-body { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
+.rea-agent-confirm-option-body strong { font-size:12px; font-weight:600; color:var(--rea-text); }
+.rea-agent-confirm-option-body small { font-size:11px; line-height:1.5; color:var(--rea-muted); }
+.rea-agent-confirm-check { flex-shrink:0; margin-top:3px; color:var(--rea-accent); }
+.rea-agent-confirm-input { display:flex; flex-direction:column; gap:6px; font-size:11px; color:var(--rea-muted); }
+.rea-agent-confirm-input textarea { resize:vertical; min-height:56px; font-size:12px; line-height:1.6; }
+.rea-agent-confirm-submit { border-color:var(--rea-accent); background:var(--rea-accent); color:#fff; }
+.rea-agent-confirm-submit:hover { opacity:.92; }
 @media (prefers-reduced-motion:reduce) { .rea-agent-spinner { animation:none; } }
 @media (width < 650px) {
   .rea-toolbar [role=toolbar] { flex-shrink:1; min-width:0; overflow-x:auto; scrollbar-width:none; }
