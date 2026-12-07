@@ -23,8 +23,10 @@ pnpm desktop:build      # 使用当前主机架构；macOS 配置同样输出 ap
 
 | 产物 | 路径 |
 |---|---|
-| 应用 | `target/aarch64-apple-darwin/release/bundle/macos/REA UI.app` |
-| 安装镜像 | `target/aarch64-apple-darwin/release/bundle/dmg/REA UI_0.1.0_aarch64.dmg` |
+| 应用 | `target/aarch64-apple-darwin/release/bundle/macos/ReaUI.app` |
+| 安装镜像 | `target/aarch64-apple-darwin/release/bundle/dmg/ReaUI_0.1.0_aarch64.dmg` |
+
+macOS 的应用与 DMG 卷图标只取自 `src-tauri/icons/icon.icns`（源图 `designs/reaui-desktop-logo/png/reaui-app-icon-1024.png`）。换图标必须重新打包，`tauri build` 会把该文件原样复制到 `ReaUI.app/Contents/Resources/icon.icns`。
 
 可从 Finder 打开 `.app`；DMG 内提供应用安装入口。当前产物用于本机测试，仅有链接器临时签名，尚未进行 Developer ID 签名或 Apple 公证。
 

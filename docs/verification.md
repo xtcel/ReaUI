@@ -1018,3 +1018,24 @@ dist/workbuddy/reaui-designer-1.2.0.zip    1003.6 KB  15 项
 ## 未覆盖
 
 - Tauri 桌面窗体与浏览器端真实渲染、真实 AI 视觉复刻与导出图片/PDF/SVG 在外部软件打开的人工实测尚未执行。
+
+# 桌面应用图标同步验证（2026-12-07）
+
+## 实施范围
+
+- 问题：`src-tauri/icons/` 仍是 2026-11-03 初版 Tauri 接入时的旧「r.」蓝色图标，`designs/reaui-desktop-logo` 的新图标从未导出到打包资源，因此 `.app` 与 DMG 一直是旧图标。
+- 以 `designs/reaui-desktop-logo/png/reaui-app-icon-1024.png` 为基准重生成 `icon.icns`（16 / 32 / 64 / 128 / 256 / 512 / 1024 全覆盖）、`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.ico`（256 / 128 / 64 / 48 / 32 / 16）。
+- `src-tauri/app-icon.svg` 同步为新矢量源（原文件是旧图标源）；`docs/desktop.md` 的产物路径按现 productName `ReaUI` 更正，并注明 macOS 只读取 `icon.icns`。
+
+## 自动检查
+
+| 检查 | 结果 |
+|---|---|
+| `iconutil` 往返 | `icon.icns` 可解出 10 档 PNG，1024 与 512@2x 正常，透明角（`srgba(0,0,0,0)`）保留 |
+| `tauri build --target aarch64-apple-darwin --bundles app` | 通过；`ReaUI.app/Contents/Resources/icon.icns` 与 `src-tauri/icons/icon.icns` md5 一致（`303006dcdfa02395c3d69fc137b8949c`），`Info.plist` 的 `CFBundleIconFile` 为 `icon.icns` |
+| 产物图标目视 | 从 bundle 解出的 512px 为新图标（白色玻璃方框 + 蓝色代码卡 + 窗口卡 + 蓝色角标），非旧「r.」 |
+
+## 未覆盖
+
+- DMG 打包无法在本机沙箱内完成：`bundle_dmg.sh` 内 Finder AppleScript 报 `-10004 privilege violation`，且沙箱的 `grep` shim 会让 `find_mount_dir` 误报。需在本地终端执行 `pnpm desktop:build:mac`，并复核 DMG 窗口与卷图标。
+- 若覆盖安装到 `/Applications` 后 Dock / Finder 仍显示旧图标，属 LaunchServices 缓存，需 `killall Dock` 或重登录。
