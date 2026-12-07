@@ -14,3 +14,5 @@ src-tauri/gen/schemas/
 packages/geometry/generated/
 .workbuddy/
 .tmp-probe/
+generated_images/
+reaui-logo-concepts/
