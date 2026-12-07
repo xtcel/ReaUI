@@ -1,9 +1,37 @@
+import { formatFontStackClass, formatFontStackValue, isSafeFontName, isSafeFontTokenVar } from '@rea/design/fonts';
 import { parseColorToken, formatColorClass } from './colors';
 import type { PropertyGroupDef, PropertyGroupKey, PropertyInput, PropertyValue } from './groups';
 import type { ClassToken } from './parser';
 
 const inner = (t: ClassToken) => (t.value ?? '').replace(/^\[|\]$/g, '');
 const numeric = (v: PropertyInput) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('请输入有限数值。'); return Object.is(v, -0) ? 0 : v; };
+
+function parseFontFamilyArbitrary(raw: string): string | undefined {
+  const value = raw.replace(/^\[|\]$/g, '').trim();
+  if (!value) return undefined;
+  if (value.startsWith('family-name:')) {
+    const token = value.slice('family-name:'.length).trim();
+    return isSafeFontTokenVar(token) ? token : undefined;
+  }
+  const segments = value.split(',');
+  const families: string[] = [];
+  for (const part of segments) {
+    const cleaned = part.replace(/^[\s_]+|[\s_]+$/g, '');
+    if (!cleaned) return undefined;
+    if (cleaned.startsWith("'") && cleaned.endsWith("'") && cleaned.length >= 3) {
+      const name = cleaned.slice(1, -1).replaceAll('_', ' ').trim();
+      if (!isSafeFontName(name)) return undefined;
+      families.push(name);
+      continue;
+    }
+    if (/^[a-zA-Z][\w-]*$/.test(cleaned)) {
+      families.push(cleaned);
+      continue;
+    }
+    return undefined;
+  }
+  return families.length ? formatFontStackValue(families) : undefined;
+}
 export function installExtendedGroups(groups: Record<PropertyGroupKey, PropertyGroupDef>) {
   function add(key: PropertyGroupKey, matches: PropertyGroupDef['matches'], read: PropertyGroupDef['read'], write: PropertyGroupDef['write']) { groups[key] = { key, matches, read, write }; }
   function choice(key: PropertyGroupKey, choices: Record<string, string>) {
@@ -53,10 +81,16 @@ export function installExtendedGroups(groups: Record<PropertyGroupKey, PropertyG
   length('backdrop-blur','backdrop-blur',{none:0,xs:4,sm:8,md:12,lg:16,xl:24,'2xl':40,'3xl':64},'px',0);
   const weights = {thin:100,extralight:200,light:300,normal:400,medium:500,semibold:600,bold:700,extrabold:800,black:900};
   length('font-weight','font',weights,'',1);
-  add('font-family', t => t.utility === 'font' && (['sans','serif','mono'].includes(t.value ?? '') || /^\[(?:'[^']+'|[a-zA-Z][\w-]*)\]$/.test(t.value ?? '')), t => ({sans:'system-ui',serif:'serif',mono:'monospace'}[t.value ?? ''] ?? inner(t).replace(/^'|'$/g,'').replaceAll('_',' ')), v => {
-    if (v == null) return; if (typeof v !== 'string' || !/^[\p{L}\p{N} _-]+$/u.test(v)) throw new Error('字体名称无效。');
-    return ({'system-ui':'font-sans',serif:'font-serif',monospace:'font-mono'} as Record<string,string>)[v] ?? `font-['${v.replaceAll(' ','_')}']`;
-  });
+  add('font-family',
+    t => t.utility === 'font' && (['sans', 'serif', 'mono'].includes(t.value ?? '') || Boolean(t.value?.startsWith('[') && t.value.endsWith(']') && parseFontFamilyArbitrary(t.value) !== undefined)),
+    t => ({ sans: 'system-ui', serif: 'serif', mono: 'monospace' }[t.value ?? ''] ?? parseFontFamilyArbitrary(t.value ?? '')),
+    v => {
+      if (v == null) return;
+      if (typeof v !== 'string') throw new Error('字体名称无效。');
+      const formatted = formatFontStackClass(v);
+      if (!formatted) throw new Error('字体名称无效。');
+      return formatted;
+    });
   add('leading', t => t.utility === 'leading', t => {
     const v = inner(t); if (v.endsWith('px')) return v;
     return ({none:1,tight:1.25,snug:1.375,normal:1.5,relaxed:1.625,loose:2} as Record<string,number>)[v] ?? (t.value?.startsWith('[') ? Number(v) : `${Number(v)*4}px`);

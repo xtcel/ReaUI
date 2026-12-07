@@ -59,4 +59,22 @@ describe('property panel Tailwind contract',()=>{
     const c=patchClassNames('',cases);const result=await new TailwindCompiler().build([c]);expect(result.diagnostics).toEqual([]);
     for(const value of ['317px','Noto Sans SC','rgba(0,0,0,0.25)','blur(9px)','-1.5px'])expect(result.css).toContain(value);
   });
+  it('supports multi-font stacks, design-system font tokens, and built-in theme font stacks',async()=>{
+    const multi=patchClassName('text-base','font-family','Plus Jakarta Sans, Noto Sans SC');
+    expect(multi).toBe("text-base font-['Plus_Jakarta_Sans','Noto_Sans_SC']");
+    expect(readProperty(multi,'font-family')).toBe('Plus Jakarta Sans, Noto Sans SC');
+    const spaced=readProperty("font-['Inter',_'Noto_Sans_SC']",'font-family');
+    expect(spaced).toBe('Inter, Noto Sans SC');
+    const tokenCls=patchClassName('text-sm','font-family','var(--rea-ds-typography-family)');
+    expect(tokenCls).toBe('text-sm font-[family-name:var(--rea-ds-typography-family)]');
+    expect(readProperty(tokenCls,'font-family')).toBe('var(--rea-ds-typography-family)');
+    expect(()=>patchClassName('','font-family','Inter;alert(1)')).toThrow('字体名称无效');
+    expect(()=>patchClassName('','font-family','var(--evil)')).toThrow('字体名称无效');
+    const compiled=await new TailwindCompiler().build(['font-sans','font-serif','font-mono',multi,tokenCls]);
+    expect(compiled.diagnostics).toEqual([]);
+    expect(compiled.css).toContain('"Inter", "Noto Sans SC"');
+    expect(compiled.css).toContain('"Newsreader", "Noto Serif SC"');
+    expect(compiled.css).toContain('"JetBrains Mono", "Noto Sans SC"');
+    expect(compiled.css).toContain('var(--rea-ds-typography-family)');
+  });
 });

@@ -115,7 +115,7 @@ export const DEFAULT_TOKENS: DesignSystemTokens & {
     selected: '#EAF0FF', hover: '#F1F3F6', success: '#1D9E75', warning: '#BA7517', danger: '#D64545',
   },
   typography: {
-    family: '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif',
+    family: '"Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif',
     roles: {
       heading: { size: 30, lineHeight: 1.27, weight: 500 },
       body: { size: 14, lineHeight: 1.5, weight: 400 },

@@ -1,0 +1,17 @@
+{
+  "format": "reaui",
+  "version": 2,
+  "id": "doc_68669d3a-feb9-42da-90bb-fa8930782818",
+  "name": "REA UI 桌面端 Logo",
+  "pages": [
+    {
+      "id": "desktop-icon",
+      "file": "pages/desktop-icon.page.tsx"
+    },
+    {
+      "id": "brand-sheet",
+      "file": "pages/brand-sheet.page.tsx"
+    }
+  ],
+  "createdAt": "2026-12-07T08:57:33.216Z"
+}

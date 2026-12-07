@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ComponentType, ReactNode } from 'react';
 import { ArrowLeft, ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, Component as ComponentIcon, Copy, Download, FileCode, FolderOpen, History, LayoutGrid, LoaderCircle, MoreHorizontal, Palette, Plus, RotateCcw, Ruler, Search, Settings2, Sparkles, Square, SquareRoundCorner, SquareTerminal, Timer, Trash2, TriangleAlert, Type as TypeIcon, Upload, X } from 'lucide-react';
+import { FONT_PAIRINGS, fontPromptCatalog } from '@rea/design';
 import { CANONICAL_COLOR_ROLES, CANONICAL_TYPE_ROLES, legacySystemToPackage, renderDesignMarkdown, serializeSystem, validateTokens } from '@rea/design-system';
 import type { DesignSystemPackage, DesignSystemTokens, SystemIssue, TypeToken } from '@rea/design-system';
 import { publishSystem, systemVersions } from '@rea/storage';
@@ -115,6 +116,8 @@ export function systemPrompt(request: string, current: Draft, project: ProjectCo
 规则：
 - 颜色为十六进制（#RGB / #RRGGBB / #RRGGBBAA），必须包含 primary；排版角色（typography.roles）至少 1 项，字号 4-240，行高为 0.5-4 的倍数或 4-300 的 px，字重为 100-900 的整数；间距基数为 1-64 的整数且刻度升序；圆角 0-9999。
 - 若提供了参考文件或关联项目参考，以参考资料中的配色、字体与规范为准，并将参考资料中的主品牌色/核心操作色/强调色作为 primary，不要自行套用参考资料之外的默认主色。
+- tokens.typography.family 定义默认字体栈；若参考资料未指定且目标字体非跨平台开源字体，优先从内置离线可用字体搭配中选用（或按视觉风格映射最近替身，避免仅写 SF Pro / PingFang SC 导致跨平台缺失）：
+${fontPromptCatalog()}
 - tokens.color 用 [{ role, value }] 数组，typography.roles 用 [{ role, size, lineHeight, weight }] 数组；role 支持 kebab-case、snake_case 或 camelCase 标识符。
 - 组件规范 0-48 项，说明布局、状态、可访问性与使用规则。
 - 若已有设计系统草稿且用户只要求局部调整，保留其它令牌、组件与指南不变，只改相关字段。
@@ -864,6 +867,19 @@ export function DesignSystemPage(props: DesignSystemPageProps) {
               <div className="sys-sec-block">
                 <span className="sys-sec-label">字体栈</span>
                 <CommitField label="字体栈" mono value={t.typography.family} onCommit={next => setTokens({ ...t, typography: { ...t.typography, family: next } })} />
+                <div className="sys-font-presets" role="group" aria-label="内置字体搭配预设">
+                  {FONT_PAIRINGS.filter(pairing => pairing.id !== 'system-native').map(pairing => (
+                    <button
+                      key={pairing.id}
+                      type="button"
+                      title={`${pairing.description}（${pairing.stack}）`}
+                      className={t.typography.family === pairing.stack ? 'is-active' : undefined}
+                      onClick={() => setTokens({ ...t, typography: { ...t.typography, family: pairing.stack } })}
+                    >
+                      {pairing.name}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="sys-sec-block">
                 <span className="sys-sec-label">阶梯</span>

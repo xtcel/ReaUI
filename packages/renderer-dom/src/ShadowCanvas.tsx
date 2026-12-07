@@ -4,7 +4,7 @@ import { patchClassNames, TailwindCompiler } from '@rea/tailwind';
 import type { StyleDiagnostic } from '@rea/tailwind';
 import { cssVariables } from '@rea/design-system';
 import type { DesignSystemPackage } from '@rea/design-system';
-import { fontAssetFromPath, inspectPage } from '@rea/design';
+import { DEFAULT_SANS_STACK, fontAssetFromPath, inspectPage } from '@rea/design';
 import { PageRenderer } from './render';
 import { designPixelCss } from './designUnits';
 import type { PageRendererProps } from './render';
@@ -17,6 +17,18 @@ export function ShadowCanvas(props: PageRendererProps & { system?: DesignSystemP
   const onReady = useRef(props.onReady);
   onReady.current = props.onReady;
   useLayoutEffect(() => { if (host.current) setRoot(host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' })); }, []);
+  useEffect(() => {
+    const fonts = host.current?.ownerDocument?.fonts;
+    if (!fonts) return;
+    let active = true;
+    const notify = () => { if (active) onReady.current?.(); };
+    void fonts.ready.then(notify);
+    fonts.addEventListener?.('loadingdone', notify);
+    return () => {
+      active = false;
+      fonts.removeEventListener?.('loadingdone', notify);
+    };
+  }, []);
   useEffect(() => {
     const doc = host.current?.ownerDocument;
     if (!doc?.fonts || typeof FontFace === 'undefined') return;
@@ -58,7 +70,7 @@ export function ShadowCanvas(props: PageRendererProps & { system?: DesignSystemP
   return <div ref={host} data-shadow-canvas="">{root && createPortal(<>
     {systemCss && <style>{systemCss}</style>}
     <style>{designPixelCss(resolvedCss)}</style>
-    <style>{`:host { display:block; font:16px/1.5 system-ui,sans-serif; color:#111; } [data-page-origin] { position:relative; width:0; height:0; } [data-coordinate-probe] { position:absolute; left:0; top:0; width:100px; height:100px; visibility:hidden; pointer-events:none; } @layer base { [data-design-kind="Group"], [data-design-kind="Frame"] { position:relative; } [data-design-kind="Text"] { white-space:pre-wrap; } } [data-design-locked] { pointer-events:none; }`}</style>
+    <style>{`:host { display:block; font:16px/1.5 ${DEFAULT_SANS_STACK}; color:#111; } [data-page-origin] { position:relative; width:0; height:0; } [data-coordinate-probe] { position:absolute; left:0; top:0; width:100px; height:100px; visibility:hidden; pointer-events:none; } @layer base { [data-design-kind="Group"], [data-design-kind="Frame"] { position:relative; } [data-design-kind="Text"] { white-space:pre-wrap; } } [data-design-locked] { pointer-events:none; }`}</style>
     <span data-coordinate-probe="" aria-hidden="true" />
     <PageRenderer {...props} />
   </>, root)}</div>;

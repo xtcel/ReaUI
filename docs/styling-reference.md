@@ -18,7 +18,7 @@
 | Vector 描边 | `stroke-black stroke-[1.5]` | SVG 的 stroke 颜色与宽度 |
 | 投影 / 内阴影 | `shadow-[0px_4px_12px_0px_rgba(0,0,0,0.25),inset_0px_2px_4px_0px_#000000]` | 使用括号深度解析逗号，多个效果合并到一个基础类 |
 | 图层 / 背景模糊 | `blur-[9px] backdrop-blur-sm` | 与默认刻度相同用刻度，否则任意值 |
-| 字体 | `font-sans`、`font-['Noto_Sans_SC']` | 不加载远程字体；仅使用本机已有字体 |
+| 字体 | `font-sans`、`font-['Plus_Jakarta_Sans','Noto_Sans_SC']`、`font-[family-name:var(--rea-ds-typography-family)]` | 不加载远程字体；内置 8 款 SIL OFL 1.1 离线字体及搭配预设，支持多字体栈与设计系统令牌 |
 | 字重 | `font-semibold`、`font-[450]` | 常用字重优先用命名类 |
 | 字号 | `text-2xl`、`text-[17px]` | 保留原 `leading-*`；缺省时显式固定此前等价行高 |
 | 行高 | `leading-[1.6]`、`leading-[24px]` | 倍数或像素 |

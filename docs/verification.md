@@ -992,3 +992,29 @@ dist/workbuddy/reaui-designer-1.2.0.zip    1003.6 KB  15 项
 
 - 真实 Codex / API 生成期间在 Agent 与设计之间往返的状态保留：仍只用 `hidden` 保证不卸载，需要一次真机生成复核。
 - 320px 下 Agent 输入区比原 360px 略紧，附件与设计系统选择器仍单行；未在更小字体 / 缩放比下复核。
+
+# 内置跨平台默认字体与 AI 字体映射验证（2026-12-07）
+
+对应 OpenSpec `add-builtin-default-fonts`。
+
+## 实施范围
+
+- `@rea/design`（`packages/design/src/builtinFonts.ts` 与 `@rea/design/fonts` 子路径）：建立 8 款 SIL OFL 1.1 内置离线字体目录（`Inter`、`Plus Jakarta Sans`、`Space Grotesk`、`Newsreader`、`JetBrains Mono`、`Noto Sans SC`、`Noto Serif SC`、`Smiley Sans`）、7 组搭配预设（`FONT_PAIRINGS`）、常见商业/系统字体替身映射（`FONT_SUBSTITUTIONS`）与 AI 提示词目录（`fontPromptCatalog()`）。
+- `apps/web`：安装 `@fontsource-variable/*` 与 `@chinese-fonts/dyh`；通过 `apps/web/src/builtinFonts.ts` 与 `apps/web/src/main.tsx` 在宿主 Light DOM 加载字体，并通过 `apps/web/vite.config.ts` 的 `builtinFontsCssPlugin()`（`transform` + `generateBundle`）统一规范化 `@font-face` 名称并移除 `local("Smiley Sans Oblique")` 前缀。
+- `@rea/tailwind` / `@rea/design-system` / `@rea/renderer-dom`：更新运行时 `@theme` 默认字体栈、`font-family` 多字体栈与 `font-[family-name:var(--rea-ds-*)]` 双向读写、`DEFAULT_TOKENS.typography.family`、`ShadowCanvas` 默认字体及 `document.fonts.ready` / `loadingdone` 就绪回调。
+- `@rea/editor` 导出与界面/提示词：新增 `packages/editor/src/export/fonts.ts` 在 `raster.ts` / `run.ts` 导出时按 `unicode-range` 仅内联命中的内置字体分片为 `data:` URI；`vector.ts` 保留完整有效字体栈；`svgImport.ts` 校准 SVG 导入测量字体；更新 `PropertyPanel.tsx`、`DesignSystemPage.tsx`、`generation.ts`、`docs/agent-protocol.md` 与 `docs/styling-reference.md`。
+
+## 自动检查
+
+| 检查 | 结果 |
+|---|---|
+| `pnpm typecheck` | 通过 |
+| `pnpm build` | WASM、TypeScript、Vite 生产构建通过 |
+| `apps/web/dist/assets` 构建核对 | `index-CUL6Vk13.css`（469,481 B）含 304 条 `@font-face`、284 个 `.woff2`（12.56 MB）；8 个家族名均规范且无 `Variable` / `Oblique` / `local(...)` 残留 |
+| `pnpm test` | 81 个测试文件：76 通过 / 3 失败 / 2 跳过；648 项测试：643 通过 / 3 失败 / 2 跳过（新增及修改的字体、Tailwind、矢量导出、属性面板、设计系统与生成提示词测试全部通过；3 项失败为基准 `HEAD` 既有失败：`app-design.test.tsx:17`、`storage.test.ts:157`、`systemMenu.test.ts:53`） |
+| `openspec validate add-builtin-default-fonts --strict` | 通过 |
+| `git diff --check` | 通过 |
+
+## 未覆盖
+
+- Tauri 桌面窗体与浏览器端真实渲染、真实 AI 视觉复刻与导出图片/PDF/SVG 在外部软件打开的人工实测尚未执行。
