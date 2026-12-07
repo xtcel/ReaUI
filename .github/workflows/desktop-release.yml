@@ -26,12 +26,6 @@ jobs:
             rust_targets: wasm32-unknown-unknown,aarch64-apple-darwin
             bundles: app,dmg
             artifact_path: target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-          - label: macos-x64
-            os: macos-latest
-            target: x86_64-apple-darwin
-            rust_targets: wasm32-unknown-unknown,x86_64-apple-darwin
-            bundles: app,dmg
-            artifact_path: target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
           - label: windows-x64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -85,12 +79,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
-          path: release-assets
+          path: raw-assets
           merge-multiple: true
 
-      - name: Generate SHA256 checksums
-        working-directory: release-assets
+      - name: Prepare release assets and SHA256 checksums
         run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find raw-assets -type f -exec mv -t release-assets -- {} +
+          cd release-assets
           sha256sum -- * > SHA256SUMS.txt
           ls -lh
 
