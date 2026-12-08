@@ -56,11 +56,78 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Clean stale macOS disk images
+      - name: Validate macOS signing secrets
         if: runner.os == 'macOS'
-        run: node scripts/clean-dmg-mounts.mjs
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          [[ -n "${APPLE_CERTIFICATE:-}" ]] || MISSING+=("APPLE_CERTIFICATE")
+          [[ -n "${APPLE_CERTIFICATE_PASSWORD:-}" ]] || MISSING+=("APPLE_CERTIFICATE_PASSWORD")
+          [[ -n "${APPLE_API_KEY:-}" ]] || MISSING+=("APPLE_API_KEY")
+          [[ -n "${APPLE_API_ISSUER:-}" ]] || MISSING+=("APPLE_API_ISSUER")
+          [[ -n "${APPLE_API_KEY_P8:-}" ]] || MISSING+=("APPLE_API_KEY_P8")
+          if (( ${#MISSING[@]} > 0 )); then
+            echo "Missing required GitHub Actions secrets for macOS signing & notarization: ${MISSING[*]}" >&2
+            exit 1
+          fi
+
+      - name: Import Apple signing certificate
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="${RUNNER_TEMP}/app-signing.keychain-db"
+          CERT_PATH="${RUNNER_TEMP}/certificate.p12"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n' | base64 --decode > "$CERT_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+          IDENTITY_OUTPUT="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH")"
+          echo "$IDENTITY_OUTPUT"
+          if ! echo "$IDENTITY_OUTPUT" | grep -q "Developer ID Application:"; then
+            echo "No valid Developer ID Application identity found in imported certificate." >&2
+            exit 1
+          fi
+
+          echo "APPLE_KEYCHAIN_PATH=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
+
+      - name: Build, sign, notarize, and verify macOS bundle
+        if: runner.os == 'macOS'
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: node scripts/build-mac-signed.mjs
+
+      - name: Clean up macOS signing keychain
+        if: always() && runner.os == 'macOS'
+        run: |
+          rm -f "${RUNNER_TEMP}/certificate.p12"
+          if [[ -n "${APPLE_KEYCHAIN_PATH:-}" && -f "${APPLE_KEYCHAIN_PATH}" ]]; then
+            security delete-keychain "${APPLE_KEYCHAIN_PATH}" || rm -f "${APPLE_KEYCHAIN_PATH}"
+          fi
 
       - name: Build desktop bundle
+        if: runner.os != 'macOS'
         run: pnpm exec tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
       - uses: actions/upload-artifact@v4
