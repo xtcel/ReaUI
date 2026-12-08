@@ -1,5 +1,192 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="#356af0"/>
-  <path d="M292 720V400h104v62c34-49 76-72 142-70v110c-91-9-142 32-142 118v100Z" fill="#fff"/>
-  <rect x="620" y="612" width="108" height="108" rx="20" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" fill="none">
+  <defs>
+    <!-- macOS Squircle Drop Shadow -->
+    <filter id="squircleShadow" x="-18%" y="-14%" width="136%" height="142%">
+      <feDropShadow dx="0" dy="28" stdDeviation="24" flood-color="#1E293B" flood-opacity="0.16" />
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#1E293B" flood-opacity="0.11" />
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#1E293B" flood-opacity="0.08" />
+    </filter>
+
+    <!-- Alabaster Ceramic Squircle Body -->
+    <linearGradient id="ceramicBody" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="52%" stop-color="#F6F8FC" />
+      <stop offset="100%" stop-color="#E5ECF6" />
+    </linearGradient>
+
+    <radialGradient id="ceramicSheen" cx="50%" cy="14%" r="64%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Subtle Canvas Dot Grid -->
+    <pattern id="dotGrid" x="100" y="100" width="36" height="36" patternUnits="userSpaceOnUse">
+      <circle cx="18" cy="18" r="1.8" fill="#356AF0" fill-opacity="0.10" />
+    </pattern>
+
+    <radialGradient id="gridMaskGrad" cx="50%" cy="50%" r="52%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
+      <stop offset="70%" stop-color="#FFFFFF" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+    <mask id="gridMask">
+      <rect x="100" y="100" width="824" height="824" fill="url(#gridMaskGrad)" />
+    </mask>
+
+    <!-- Squircle Rim Highlights -->
+    <linearGradient id="whiteRim" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
+      <stop offset="32%" stop-color="#FFFFFF" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#CBD5E1" stop-opacity="0.45" />
+    </linearGradient>
+
+    <!-- Rear Tilted Cobalt Code Card -->
+    <linearGradient id="cobaltGlass" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#6192FF" />
+      <stop offset="45%" stop-color="#356AF0" />
+      <stop offset="100%" stop-color="#1C44B8" />
+    </linearGradient>
+
+    <linearGradient id="cobaltGlassRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#AFC9FF" stop-opacity="0.95" />
+      <stop offset="50%" stop-color="#6895FF" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#15328A" stop-opacity="0.5" />
+    </linearGradient>
+
+    <filter id="cobaltShadow" x="-30%" y="-30%" width="170%" height="180%">
+      <feDropShadow dx="-8" dy="22" stdDeviation="20" flood-color="#1C43B5" flood-opacity="0.30" />
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#1C43B5" flood-opacity="0.20" />
+    </filter>
+
+    <!-- Pure-SVG Frosted Acrylic Refraction -->
+    <filter id="acrylicBlur" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="26" />
+    </filter>
+
+    <filter id="acrylicShadow" x="-25%" y="-25%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="26" stdDeviation="22" flood-color="#112A70" flood-opacity="0.22" />
+      <feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="#112A70" flood-opacity="0.14" />
+    </filter>
+
+    <linearGradient id="acrylicGlassOverlay" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.82" />
+      <stop offset="55%" stop-color="#F4F8FF" stop-opacity="0.64" />
+      <stop offset="100%" stop-color="#E2EDFF" stop-opacity="0.56" />
+    </linearGradient>
+
+    <linearGradient id="pillAccent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#356AF0" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#4D80FF" stop-opacity="0.85" />
+    </linearGradient>
+
+    <linearGradient id="pillMuted" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8CA8E6" stop-opacity="0.44" />
+      <stop offset="100%" stop-color="#B4C6F0" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="cardAccentFill" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#356AF0" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#356AF0" stop-opacity="0.08" />
+    </linearGradient>
+
+    <linearGradient id="cardLightFill" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.84" />
+      <stop offset="100%" stop-color="#EBF2FF" stop-opacity="0.66" />
+    </linearGradient>
+
+    <!-- Bottom-Right Cobalt Anchor Node -->
+    <linearGradient id="anchorGrad" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#6293FF" />
+      <stop offset="52%" stop-color="#356AF0" />
+      <stop offset="100%" stop-color="#1E46BD" />
+    </linearGradient>
+
+    <filter id="anchorShadow" x="-40%" y="-40%" width="190%" height="200%">
+      <feDropShadow dx="0" dy="12" stdDeviation="11" flood-color="#1E46BD" flood-opacity="0.38" />
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#112A70" flood-opacity="0.22" />
+    </filter>
+
+    <!-- Squircle & Acrylic Clip Paths -->
+    <clipPath id="squircleClip">
+      <path d="M 512 100 L 686.22 100 C 791.28 100 852.11 103.32 886.21 137.79 C 920.68 171.89 924 232.72 924 337.78 L 924 686.22 C 924 791.28 920.68 852.11 886.21 886.21 C 852.11 920.68 791.28 924 686.22 924 L 337.78 924 C 232.72 924 171.89 920.68 137.79 886.21 C 103.32 852.11 100 791.28 100 686.22 L 100 337.78 C 100 232.72 103.32 171.89 137.79 137.79 C 171.89 103.32 232.72 100 337.78 100 Z" />
+    </clipPath>
+
+    <clipPath id="acrylicClip">
+      <rect x="356" y="380" width="386" height="370" rx="56" />
+    </clipPath>
+  </defs>
+
+  <!-- Apple HIG Continuous-Curvature Squircle Base -->
+  <path
+    d="M 512 100 L 686.22 100 C 791.28 100 852.11 103.32 886.21 137.79 C 920.68 171.89 924 232.72 924 337.78 L 924 686.22 C 924 791.28 920.68 852.11 886.21 886.21 C 852.11 920.68 791.28 924 686.22 924 L 337.78 924 C 232.72 924 171.89 920.68 137.79 886.21 C 103.32 852.11 100 791.28 100 686.22 L 100 337.78 C 100 232.72 103.32 171.89 137.79 137.79 C 171.89 103.32 232.72 100 337.78 100 Z"
+    fill="#FFFFFF"
+    filter="url(#squircleShadow)"
+  />
+
+  <g clip-path="url(#squircleClip)">
+    <!-- Ceramic Surface & Subtle Studio Sheen -->
+    <rect x="100" y="100" width="824" height="824" fill="url(#ceramicBody)" />
+    <rect x="100" y="100" width="824" height="824" fill="url(#ceramicSheen)" />
+
+    <!-- Micro Canvas Dot Grid -->
+    <rect x="100" y="100" width="824" height="824" fill="url(#dotGrid)" mask="url(#gridMask)" />
+
+    <!-- Rear Tilted Cobalt Code Layer -->
+    <g transform="rotate(-7 444 460)" filter="url(#cobaltShadow)">
+      <rect x="244" y="258" width="380" height="380" rx="60" fill="url(#cobaltGlass)" stroke="url(#cobaltGlassRim)" stroke-width="3" />
+      <path d="M 322 318 L 294 346 L 322 374" stroke="#FFFFFF" stroke-opacity="0.95" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" />
+      <line x1="356" y1="315" x2="340" y2="377" stroke="#B8D2FF" stroke-opacity="0.90" stroke-width="11.5" stroke-linecap="round" />
+    </g>
+
+    <!-- Foreground Frosted Acrylic Canvas Layer (shadow wrapper) -->
+    <g filter="url(#acrylicShadow)">
+      <rect x="356" y="380" width="386" height="370" rx="56" fill="#FFFFFF" fill-opacity="0.72" />
+    </g>
+
+    <!-- Frosted Acrylic Interior with Pure-SVG Color Bleed Refraction -->
+    <g clip-path="url(#acrylicClip)">
+      <rect x="356" y="380" width="386" height="370" fill="#F8FAFF" />
+      <!-- Refracted blurred cobalt layer underneath -->
+      <g filter="url(#acrylicBlur)" opacity="0.58">
+        <g transform="rotate(-7 444 460)">
+          <rect x="244" y="258" width="380" height="380" rx="60" fill="url(#cobaltGlass)" />
+        </g>
+      </g>
+      <!-- Translucent Acrylic Glass Wash -->
+      <rect x="356" y="380" width="386" height="370" fill="url(#acrylicGlassOverlay)" />
+
+      <!-- Minimalist Geometric UI Pills -->
+      <rect x="406" y="430" width="118" height="22" rx="11" fill="url(#pillAccent)" />
+      <rect x="540" y="430" width="74" height="22" rx="11" fill="url(#pillMuted)" />
+      <rect x="406" y="468" width="178" height="22" rx="11" fill="url(#pillMuted)" />
+      <rect x="600" y="468" width="56" height="22" rx="11" fill="url(#pillAccent)" />
+
+      <!-- Minimalist UI Layout Cards -->
+      <rect x="406" y="574" width="150" height="118" rx="26" fill="url(#cardAccentFill)" stroke="#356AF0" stroke-opacity="0.34" stroke-width="2" />
+      <rect x="576" y="574" width="116" height="118" rx="26" fill="url(#cardLightFill)" stroke="#356AF0" stroke-opacity="0.20" stroke-width="2" />
+    </g>
+
+    <!-- Acrylic Rim Specular Border -->
+    <rect x="357" y="381" width="384" height="368" rx="55" stroke="#FFFFFF" stroke-opacity="0.94" stroke-width="2.5" />
+
+    <!-- Bottom-Right Cobalt Anchor Node -->
+    <g filter="url(#anchorShadow)">
+      <rect x="702" y="710" width="72" height="72" rx="20" fill="url(#anchorGrad)" stroke="#FFFFFF" stroke-width="4" />
+    </g>
+
+    <!-- Inner Crisp Rim Highlight -->
+    <path
+      d="M 512 102 L 685.37 102 C 789.93 102 850.46 105.30 884.40 139.60 C 918.70 173.54 922 234.07 922 338.63 L 922 685.37 C 922 789.93 918.70 850.46 884.40 884.40 C 850.46 918.70 789.93 922 685.37 922 L 338.63 922 C 234.07 922 173.54 918.70 139.60 884.40 C 105.30 850.46 102 789.93 102 685.37 L 102 338.63 C 102 234.07 105.30 173.54 139.60 139.60 C 173.54 105.30 234.07 102 338.63 102 Z"
+      stroke="url(#whiteRim)"
+      stroke-width="3.5"
+    />
+  </g>
+
+  <!-- Subtle Outer Hairline -->
+  <path
+    d="M 512 100 L 686.22 100 C 791.28 100 852.11 103.32 886.21 137.79 C 920.68 171.89 924 232.72 924 337.78 L 924 686.22 C 924 791.28 920.68 852.11 886.21 886.21 C 852.11 920.68 791.28 924 686.22 924 L 337.78 924 C 232.72 924 171.89 920.68 137.79 886.21 C 103.32 852.11 100 791.28 100 686.22 L 100 337.78 C 100 232.72 103.32 171.89 137.79 137.79 C 171.89 103.32 232.72 100 337.78 100 Z"
+    stroke="#0F172A"
+    stroke-opacity="0.12"
+    stroke-width="2"
+  />
 </svg>

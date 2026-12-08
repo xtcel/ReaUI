@@ -178,6 +178,10 @@
 .sys-sec-block { display:grid; gap:8px; justify-items:start; margin-top:16px; }
 .sys-sec-block > * { max-width:100%; }
 .sys-sec-block > .sys-field,.sys-sec-block > .sys-types { width:100%; }
+.sys-font-presets { display:flex; flex-wrap:wrap; gap:6px; }
+.sys-font-presets button { padding:4px 8px; border:1px solid var(--rea-border); border-radius:6px; background:var(--rea-surface); color:var(--rea-muted); font-size:11px; }
+.sys-font-presets button:hover { border-color:var(--rea-accent); color:var(--rea-accent); }
+.sys-font-presets button.is-active { border-color:var(--rea-accent); background:var(--rea-selected); color:var(--rea-accent); font-weight:500; }
 .sys-sec-empty { padding:48px 0; }
 .sys-sec-label { color:var(--rea-muted); font-size:10px; letter-spacing:.04em; text-transform:uppercase; }
 .sys-sec.is-updated > .sys-sec-head h2 { color:var(--rea-accent); }

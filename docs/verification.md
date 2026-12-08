@@ -992,3 +992,50 @@ dist/workbuddy/reaui-designer-1.2.0.zip    1003.6 KB  15 项
 
 - 真实 Codex / API 生成期间在 Agent 与设计之间往返的状态保留：仍只用 `hidden` 保证不卸载，需要一次真机生成复核。
 - 320px 下 Agent 输入区比原 360px 略紧，附件与设计系统选择器仍单行；未在更小字体 / 缩放比下复核。
+
+# 内置跨平台默认字体与 AI 字体映射验证（2026-12-07）
+
+对应 OpenSpec `add-builtin-default-fonts`。
+
+## 实施范围
+
+- `@rea/design`（`packages/design/src/builtinFonts.ts` 与 `@rea/design/fonts` 子路径）：建立 8 款 SIL OFL 1.1 内置离线字体目录（`Inter`、`Plus Jakarta Sans`、`Space Grotesk`、`Newsreader`、`JetBrains Mono`、`Noto Sans SC`、`Noto Serif SC`、`Smiley Sans`）、7 组搭配预设（`FONT_PAIRINGS`）、常见商业/系统字体替身映射（`FONT_SUBSTITUTIONS`）与 AI 提示词目录（`fontPromptCatalog()`）。
+- `apps/web`：安装 `@fontsource-variable/*` 与 `@chinese-fonts/dyh`；通过 `apps/web/src/builtinFonts.ts` 与 `apps/web/src/main.tsx` 在宿主 Light DOM 加载字体，并通过 `apps/web/vite.config.ts` 的 `builtinFontsCssPlugin()`（`transform` + `generateBundle`）统一规范化 `@font-face` 名称并移除 `local("Smiley Sans Oblique")` 前缀。
+- `@rea/tailwind` / `@rea/design-system` / `@rea/renderer-dom`：更新运行时 `@theme` 默认字体栈、`font-family` 多字体栈与 `font-[family-name:var(--rea-ds-*)]` 双向读写、`DEFAULT_TOKENS.typography.family`、`ShadowCanvas` 默认字体及 `document.fonts.ready` / `loadingdone` 就绪回调。
+- `@rea/editor` 导出与界面/提示词：新增 `packages/editor/src/export/fonts.ts` 在 `raster.ts` / `run.ts` 导出时按 `unicode-range` 仅内联命中的内置字体分片为 `data:` URI；`vector.ts` 保留完整有效字体栈；`svgImport.ts` 校准 SVG 导入测量字体；更新 `PropertyPanel.tsx`、`DesignSystemPage.tsx`、`generation.ts`、`docs/agent-protocol.md` 与 `docs/styling-reference.md`。
+
+## 自动检查
+
+| 检查 | 结果 |
+|---|---|
+| `pnpm typecheck` | 通过 |
+| `pnpm build` | WASM、TypeScript、Vite 生产构建通过 |
+| `apps/web/dist/assets` 构建核对 | `index-CUL6Vk13.css`（469,481 B）含 304 条 `@font-face`、284 个 `.woff2`（12.56 MB）；8 个家族名均规范且无 `Variable` / `Oblique` / `local(...)` 残留 |
+| `pnpm test` | 81 个测试文件：76 通过 / 3 失败 / 2 跳过；648 项测试：643 通过 / 3 失败 / 2 跳过（新增及修改的字体、Tailwind、矢量导出、属性面板、设计系统与生成提示词测试全部通过；3 项失败为基准 `HEAD` 既有失败：`app-design.test.tsx:17`、`storage.test.ts:157`、`systemMenu.test.ts:53`） |
+| `openspec validate add-builtin-default-fonts --strict` | 通过 |
+| `git diff --check` | 通过 |
+
+## 未覆盖
+
+- Tauri 桌面窗体与浏览器端真实渲染、真实 AI 视觉复刻与导出图片/PDF/SVG 在外部软件打开的人工实测尚未执行。
+
+# 桌面应用图标同步验证（2026-12-07）
+
+## 实施范围
+
+- 问题：`src-tauri/icons/` 仍是 2026-11-03 初版 Tauri 接入时的旧「r.」蓝色图标，`designs/reaui-desktop-logo` 的新图标从未导出到打包资源，因此 `.app` 与 DMG 一直是旧图标。
+- 以 `designs/reaui-desktop-logo/png/reaui-app-icon-1024.png` 为基准重生成 `icon.icns`（16 / 32 / 64 / 128 / 256 / 512 / 1024 全覆盖）、`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.ico`（256 / 128 / 64 / 48 / 32 / 16）。
+- `src-tauri/app-icon.svg` 同步为新矢量源（原文件是旧图标源）；`docs/desktop.md` 的产物路径按现 productName `ReaUI` 更正，并注明 macOS 只读取 `icon.icns`。
+
+## 自动检查
+
+| 检查 | 结果 |
+|---|---|
+| `iconutil` 往返 | `icon.icns` 可解出 10 档 PNG，1024 与 512@2x 正常，透明角（`srgba(0,0,0,0)`）保留 |
+| `tauri build --target aarch64-apple-darwin --bundles app` | 通过；`ReaUI.app/Contents/Resources/icon.icns` 与 `src-tauri/icons/icon.icns` md5 一致（`303006dcdfa02395c3d69fc137b8949c`），`Info.plist` 的 `CFBundleIconFile` 为 `icon.icns` |
+| 产物图标目视 | 从 bundle 解出的 512px 为新图标（白色玻璃方框 + 蓝色代码卡 + 窗口卡 + 蓝色角标），非旧「r.」 |
+
+## 未覆盖
+
+- DMG 打包无法在本机沙箱内完成：`bundle_dmg.sh` 内 Finder AppleScript 报 `-10004 privilege violation`，且沙箱的 `grep` shim 会让 `find_mount_dir` 误报。需在本地终端执行 `pnpm desktop:build:mac`，并复核 DMG 窗口与卷图标。
+- 若覆盖安装到 `/Applications` 后 Dock / Finder 仍显示旧图标，属 LaunchServices 缓存，需 `killall Dock` 或重登录。

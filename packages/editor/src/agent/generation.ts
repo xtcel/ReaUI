@@ -1,3 +1,4 @@
+import { fontPromptCatalog } from '@rea/design';
 import { createManifest, DocumentSession, COMPONENT_FILE } from '@rea/document';
 import { decodeReaui, recordFromFiles } from '@rea/storage';
 import type { DocumentRecord } from '@rea/storage';
@@ -15,7 +16,7 @@ function systemContext(system: AgentSystemInput | null): string {
   const { pkg, ref, bound } = system;
   const rules = bound
     ? `- 颜色、间距、圆角与阴影只能引用 var(--rea-ds-*)，例如 bg-[var(--rea-ds-color-surface)]、rounded-[var(--rea-ds-radius-md)]、p-[var(--rea-ds-space-24)]；不要写十六进制字面量。
-- 字号与行高优先引用排版角色，例如 text-[length:var(--rea-ds-type-body-size)]；不要为字号另造间距令牌。`
+- 字号与行高优先引用排版角色，例如 text-[length:var(--rea-ds-type-body-size)]；若需引用设计系统字体，写法必须为 font-[family-name:var(--rea-ds-typography-family)]（不可省略 family-name:），或按语义局部覆盖为内置字体类；不要为字号另造间距令牌。`
     : `- 本文档未固定设计系统：颜色、间距、圆角与字号使用十六进制与 px 字面量，不要写 var(--rea-ds-*)。
 - 上面的令牌是取值参考，请直接采用其中的具体数值，保持同一份配色与节奏。`;
   return `${ref.draft ? '草稿版本' : `v${ref.revision}`} · ${ref.id} · ${ref.hash.slice(0, 12)}
@@ -126,11 +127,12 @@ const FORMAT_RULES = `格式必须符合 REA UI 静态 TSX 子集：
 - Page.id 只允许小写字母开头、后续小写字母数字和连字符，最长 64；designId 同样规则，长度 2-64，例如 page-root、main-frame、hero-title。
 - 属性仅支持静态字符串、有限数字、布尔值、数组和普通对象；不支持 style、变量、函数、循环、事件、HTML 或外部组件。文字放在 Text 里。不要使用 Image 或任何资源引用。
 - 样式全部使用静态 Tailwind v4 className，例如 absolute left-0 top-0 w-[1440px] h-[1024px] bg-[#ffffff] text-[#30343b] rounded-lg。
+- 字体与排版：${fontPromptCatalog()}
 - Page 不设置尺寸；Page 的直接子 Frame 必须 absolute 且包含 left/top/width/height。每个界面放在一个明确尺寸的 Frame（桌面一般 1440x1024，移动 390x844），内容必须完全落在 Frame 内。
 - 绝对定位子节点相对父容器，使用 px 数值任意类；Text 显式设置位置、尺寸、字号、颜色。Frame 也可用 flex 组织子节点，但避免百分比、变量和未支持样式。
 - 文本节点不能包含其他元素；图标可用 Vector d 和 viewBox 字符串。Line 可含 x1/y1/x2/y2（0–100）及 startArrow/endArrow；Polygon count={3} 为三角形，Star count={5} innerRatio={0.45}。线条使用 stroke-[#...] stroke-[2px] fill-none。
 - 重复 UI 可返回可选 components 字符串：import { Components, Component, Frame, Text, Instance, Slot } from '@rea/design'; export default <Components><Component id="button-main" designId="button-definition" name="按钮" parameters={{label:{type:'string',default:'按钮'}}}><Frame designId="button-root" className="relative w-[120px] h-[40px]"><Text designId="button-text" binding="label" /></Frame></Component></Components>。页面以 <Instance designId="button-one" component="button-main" values={{label:'确认'}} className="absolute left-0 top-0" /> 使用。不要伪造 library 来源；无需组件时 components 返回 null。组件目录内所有 designId 保持唯一，组件引用禁止循环。
-- 将关联项目组件的视觉语义转换为这些设计原语，保持品牌、配色、字体、布局节奏，不导入项目组件。
+- 将关联项目组件的视觉语义转换为这些设计原语，保持品牌、配色、字体（遇商业或系统私有字体请按上表映射为最接近的内置字体）、布局节奏，不导入项目组件。
 - 按布局区域建立有业务名称的 Frame/Group（侧边栏、顶部栏、内容区、面板、记录行），子层使用局部坐标，边界贴合内容；禁止整页平铺。
 - 优先复用已有组件；同结构重复两次及以上时评估抽取 Component/Instance，内容通过参数表达，状态通过变体表达；一次性布局不强行组件化。
 - 一个图标对应独立容器和局部 viewBox；优先可编辑 path。path 的 anchors/closed 是首轮廓，contours 是后续轮廓，锚点 id 全路径唯一。圆弧可转换为贝塞尔，镂空图标保留一个 Vector 和 [fill-rule:evenodd] 或原 nonzero 方向。

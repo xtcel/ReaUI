@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { HomeApp, SettingsApp, installDesktopExample, isSettingsLocation } from '@rea/editor';
 import appDesignUrl from '../../../ReaUI_App.reaui?url';
 import './theme.css';
+import './builtinFonts';
 import './home.css';
 import './system.css';
 import './settings.css';

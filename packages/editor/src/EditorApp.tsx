@@ -38,7 +38,7 @@ import type { ClipboardFragment } from './session/clipboard';
 import { fitWithin, imageLayerFragment, layerName, prepareImage } from './session/images';
 import { FONT_ACCEPT, prepareFont } from './session/fonts';
 import type { PreparedImage } from './session/images';
-import { describeIssues, isSvgFile, svgLayerFragment } from './session/svgImport';
+import { describeIssues, ensureSvgFontsLoaded, isSvgFile, svgLayerFragment } from './session/svgImport';
 import { pickDocumentFile, pickImageFiles, pickLocalFile, saveFile } from './platform';
 import { bindSaveShortcut } from './session/saveShortcut';
 import { bindOpenShortcut } from './session/openShortcut';
@@ -341,6 +341,7 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
           const source = await file.text();
           const parsed = importSvg(source);
           if (!parsed.shapes.length) throw new Error(`「${file.name}」里没有可导入的矢量图形。`);
+          await ensureSvgFontsLoaded(parsed.shapes);
           entries.push({ name: file.name, kind: 'svg', source, width: parsed.width, height: parsed.height });
           if (parsed.issues.length) notices.push(`「${file.name}」中${describeIssues(parsed.issues)}未导入。`);
         } else {

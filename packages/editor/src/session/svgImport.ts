@@ -1,4 +1,5 @@
 import { expandPath, importSvg, offsetPath, pathBounds } from '@rea/design';
+import { DEFAULT_SANS_STACK, formatCssFontStack } from '@rea/design/fonts';
 import type { SvgIssue, SvgPaint, SvgShape, SvgStyle, SvgTextShape } from '@rea/design';
 import { sourceElement } from '@rea/document';
 import { patchClassNames } from '@rea/tailwind';
@@ -58,12 +59,28 @@ interface TextMetrics { width: number; ascent: number; descent: number }
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
 
+function canvasFontOf(weight: number, size: number, family: string | null): string {
+  const stack = family ? `${formatCssFontStack(family)}, ${DEFAULT_SANS_STACK}` : DEFAULT_SANS_STACK;
+  return `${weight === 400 ? '' : `${weight} `}${size}px ${stack}`;
+}
+
+/** Preload browser fonts referenced by imported SVG `<text>` nodes before measuring baseline metrics. */
+export async function ensureSvgFontsLoaded(shapes: readonly SvgShape[]): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts?.load) return;
+  const tasks: Promise<FontFace[]>[] = [];
+  for (const shape of shapes) {
+    if (shape.kind !== 'text') continue;
+    tasks.push(document.fonts.load(canvasFontOf(shape.fontWeight, shape.fontSize, shape.fontFamily), shape.content));
+  }
+  if (tasks.length) await Promise.allSettled(tasks);
+}
+
 /**
  * 文字度量：浏览器里用 canvas 按真实字体测量（宽度和基线都取自渲染引擎）；
  * node 环境退化为启发式（CJK 一字一 em、其余 0.55em），保证测试可跑。
  */
 export function measureText(content: string, weight: number, size: number, family: string | null): TextMetrics {
-  const font = `${weight === 400 ? '' : `${weight} `}${size}px ${family ?? 'system-ui'}, sans-serif`;
+  const font = canvasFontOf(weight, size, family);
   if (typeof document !== 'undefined') {
     measureContext ??= document.createElement('canvas').getContext('2d');
     if (measureContext) {

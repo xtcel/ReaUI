@@ -1,8 +1,10 @@
 import { rotatedBounds } from '../session/gestures';
 import { dataUrlOf, rasterize } from './raster';
+import { collectBuiltinFontCss } from './fonts';
+import type { FontUsage } from './fonts';
 import { collectExportTree, serializeSvg } from './vector';
 import type { ExportNode } from './vector';
-import { fontAssetFromFamily, fontFaceCss } from '@rea/design';
+import { fontAssetsIn, fontFaceCss } from '@rea/design';
 import type { ExportFormat, ExportTarget } from './targets';
 
 export interface ExportRequest {
@@ -23,11 +25,17 @@ const extensionOf = (format: ExportFormat) => format === 'jpg' ? 'jpg' : format;
 export async function exportFiles(request: ExportRequest): Promise<ExportedFile[]> {
   const { root, targets, rotations, format, scale, assetUrls } = request;
   const fonts = new Map<string, string>();
+  const usages: FontUsage[] = [];
   await root.ownerDocument.fonts?.ready;
   async function collectFonts(node: ExportNode) {
-    const font = node.kind === 'Text' ? fontAssetFromFamily(node.style.fontFamily) : undefined;
-    const url = font && assetUrls?.[font.path];
-    if (font && url && !fonts.has(font.family)) fonts.set(font.family, fontFaceCss(font, await dataUrlOf(url)));
+    if (node.kind === 'Text') {
+      for (const font of fontAssetsIn(node.style.fontFamily)) {
+        const url = assetUrls?.[font.path];
+        if (url && !fonts.has(font.family)) fonts.set(font.family, fontFaceCss(font, await dataUrlOf(url)));
+      }
+      const text = node.text?.lines.map(line => line.text).join('') ?? '';
+      if (text.trim()) usages.push({ fontFamily: node.style.fontFamily, text });
+    }
     for (const child of node.children) await collectFonts(child);
   }
   const probeElement = root.querySelector('[data-coordinate-probe]');
@@ -41,8 +49,11 @@ export async function exportFiles(request: ExportRequest): Promise<ExportedFile[
       const origin = element.getBoundingClientRect();
       const tree = await collectExportTree(element, { probe, origin: { x: origin.left, y: origin.top }, assetUrls });
       fonts.clear();
+      usages.length = 0;
       await collectFonts(tree);
-      const markup = serializeSvg(tree, { width: bounds.width, height: bounds.height, fontCss: [...fonts.values()].join('\n') });
+      const builtinCss = await collectBuiltinFontCss(root.ownerDocument, usages, dataUrlOf);
+      const fontCss = [...fonts.values(), ...(builtinCss ? [builtinCss] : [])].join('\n');
+      const markup = serializeSvg(tree, { width: bounds.width, height: bounds.height, fontCss });
       files.push({ name: `${target.name}.svg`, blob: new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }) });
       continue;
     }

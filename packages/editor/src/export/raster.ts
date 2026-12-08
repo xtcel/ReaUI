@@ -1,4 +1,6 @@
 import { fontAssetsIn, fontFaceCss } from '@rea/design';
+import { collectBuiltinFontCss } from './fonts';
+import type { FontUsage } from './fonts';
 
 /**
  * 位图导出：把画布上真实渲染的节点克隆一份，内联计算样式后交给浏览器栅格化。
@@ -91,15 +93,23 @@ export async function rasterize(element: Element, options: RasterOptions): Promi
   stage.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
   stage.style.cssText = `position:relative;width:${width}px;height:${height}px;overflow:hidden;`;
   const fonts = new Map<string, string>();
+  const usages: FontUsage[] = [];
   for (const node of [clone, ...clone.querySelectorAll<HTMLElement>('*')]) {
-    for (const font of fontAssetsIn(node.style?.fontFamily ?? '')) {
+    const family = node.style?.fontFamily ?? '';
+    for (const font of fontAssetsIn(family)) {
       const url = options.assetUrls?.[font.path];
       if (url && !fonts.has(font.family)) fonts.set(font.family, fontFaceCss(font, await dataUrlOf(url)));
     }
+    if (family && (node.getAttribute('data-design-kind') === 'Text' || node.children.length === 0)) {
+      const text = node.textContent ?? '';
+      if (text.trim()) usages.push({ fontFamily: family, text });
+    }
   }
-  if (fonts.size) {
+  const builtinCss = await collectBuiltinFontCss(element.ownerDocument, usages, dataUrlOf);
+  const allFontCss = [...fonts.values(), ...(builtinCss ? [builtinCss] : [])].join('\n');
+  if (allFontCss) {
     const style = document.createElement('style');
-    style.textContent = [...fonts.values()].join('\n');
+    style.textContent = allFontCss;
     stage.append(style);
   }
   stage.append(clone);

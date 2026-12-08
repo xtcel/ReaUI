@@ -91,7 +91,9 @@ describe('local agent generation contract', () => {
 it('shares editable hierarchy and component reuse rules across generation modes', () => {
   const files=generatedDocument({name:'测试',summary:'',pages:[{id:'main',source:page}]}).document.files;
   for(const prompt of [uiPrompt('生成工作台',null,null),workspacePrompt('生成工作台',null,null,'','',files),apiWorkspacePrompt('生成工作台',null,null,'','',files)]) {
-    for(const rule of ['局部坐标','重复两次及以上','禁止按颜色跨图标合并路径','禁止跨记录','软预算','contours','fill-rule:evenodd']) expect(prompt).toContain(rule);
+    for(const rule of ['局部坐标','重复两次及以上','禁止按颜色跨图标合并路径','禁止跨记录','软预算','contours','fill-rule:evenodd','内置跨平台开源字体','Plus Jakarta Sans','Smiley Sans','SF Pro']) expect(prompt).toContain(rule);
     expect(prompt).not.toContain('控制在 80 个图层以内');
   }
+  const boundPrompt = uiPrompt('生成看板', agentSystem(builtInSystems[0], true), null);
+  expect(boundPrompt).toContain('font-[family-name:var(--rea-ds-typography-family)]');
 });

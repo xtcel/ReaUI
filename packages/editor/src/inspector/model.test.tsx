@@ -57,6 +57,12 @@ describe('composite Mixed fields',()=>{
     const {page}=fixture(),texts=[page.nodes.get('text-test')!,{...page.nodes.get('text-test')!,id:'text-second',element:{...page.nodes.get('text-test')!.element,props:{...page.nodes.get('text-test')!.element.props,className:"font-['Inter'] leading-[2]"}}}];
     const html=renderToStaticMarkup(<PropertyPanel nodes={texts} page={page} measurements={new Map()} onTransaction={()=>{throw new Error('Rendering must not commit');}} onPreview={()=>{}} onCreateBoard={()=>{}}/>);
     expect(html).toContain('aria-label="字体"');expect(html).toContain('placeholder="Mixed"');expect(html).not.toContain('value="mixed"');
+    const pairedNode={...page.nodes.get('text-test')!,id:'text-paired',element:{...page.nodes.get('text-test')!.element,props:{...page.nodes.get('text-test')!.element.props,className:"font-['Plus_Jakarta_Sans','Noto_Sans_SC'] text-[16px]"}}};
+    const pairedHtml=renderToStaticMarkup(<PropertyPanel nodes={[pairedNode]} page={page} measurements={new Map()} onTransaction={()=>{}} onPreview={()=>{}} onCreateBoard={()=>{}}/>);
+    expect(pairedHtml).toContain('value="Plus Jakarta Sans, Noto Sans SC"');
+    expect(pairedHtml).toContain('Smiley Sans');
+    expect(pairedHtml).toContain('aria-label="搭配预设"');
+    expect(pairedHtml).toContain('几何品牌 (Plus Jakarta Sans + 思源黑体)');
   });
 });
 

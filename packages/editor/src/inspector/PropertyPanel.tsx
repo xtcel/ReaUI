@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, ChevronRight, Plus, Minus, Link, Unlink, RotateCw } from 'lucide-react';
 import type { IndexedNode, InspectedPage, VectorProps } from '@rea/design';
-import { fontAssetFromFamily, fontAssetFromPath, textContent, isVectorKind } from '@rea/design';
+import { BUILTIN_FONTS, FONT_PAIRINGS, fontAssetFromFamily, fontAssetFromPath, formatFontStackClass, textContent, isVectorKind } from '@rea/design';
 import type { PropertyGroupKey, PropertyInput, ShadowValue, SizeMode, StrokeValue, TextSizing } from '@rea/tailwind';
 import { BLEND_MODES, formatShadows, parseShadows, propertyNumber, readProperty, readStroke, sizeModePatch, strokePatch, readTextSizing, textSizingPatch } from '@rea/tailwind';
 import type { StylePatch, Transaction } from '@rea/document';
@@ -13,7 +13,13 @@ import type { Alignment, Measurements } from './model';
 import { FillEditor } from './FillEditor';
 import type { EditableFill } from './fill';
 const blendLabels = ['正常', '正片叠底', '滤色', '叠加', '变暗', '变亮', '颜色减淡', '颜色加深', '强光', '柔光', '差值', '排除', '色相', '饱和度', '颜色', '明度', '线性减淡'];
-const systemFonts = ['system-ui', 'Inter', 'Noto Sans SC', 'serif', 'monospace'];
+const fontSuggestions = [
+  ...FONT_PAIRINGS.filter(p => p.value !== 'system-ui').map(p => p.value),
+  ...BUILTIN_FONTS.map(f => f.family),
+  'system-ui',
+  'serif',
+  'monospace',
+];
 const collapsed=new Set<string>(['其他样式']);
 function PropertySection({title,children,action}:{title:string;children:ReactNode;action?:ReactNode}) {const [closed,setClosed]=useState(collapsed.has(title));return <section className="rea-property-section"><header><button type="button" aria-expanded={!closed} onClick={()=>{if(closed)collapsed.delete(title);else collapsed.add(title);setClosed(!closed);}}>{closed?<ChevronRight size={12}/>:<ChevronDown size={12}/>}<h3>{title}</h3></button>{action}</header>{!closed&&<div className="rea-property-body">{children}</div>}</section>;}
 const options=(pairs:readonly (readonly [string,string])[])=>pairs.map(([value,label])=>({value,label}));
@@ -58,7 +64,7 @@ export function PropertyPanel({nodes,page,measurements,onTransaction,onPreview,o
       const next=e.target.value.trim();if(!next||next===presentation.value){e.target.value=presentation.value;return;}
       const imported = group==='font-family' ? fonts.find(item=>item.label===next) : undefined;
       if(imported)write(group,imported.family,textNodes);
-      else if(group==='font-family'&&/^[\p{L}\p{N} _-]+$/u.test(next))write(group,next,textNodes);
+      else if(group==='font-family'&&formatFontStackClass(next))write(group,next,textNodes);
       else if(group==='leading'&&/^\d+(\.\d+)?px$/.test(next)&&parseFloat(next)>0)write(group,next,textNodes);
       else if(group==='leading'&&Number.isFinite(Number(next))&&Number(next)>0)write(group,Number(next),textNodes);
       else e.target.value=presentation.value;
@@ -147,7 +153,8 @@ export function PropertyPanel({nodes,page,measurements,onTransaction,onPreview,o
     {visibility.appearance&&<PropertySection title="描边" action={<IconButton label={hasStroke?'移除描边':'添加描边'} disabled={disabled} onClick={()=>patch('stroke',n=>strokePatch(hasStroke?null:defaultStroke,isVectorKind(n.kind)),shapes)}>{hasStroke?<Minus size={13}/>:<Plus size={13}/>}</IconButton>}>{hasStroke?<><ColorField label="描边颜色" value={strokeValue.color} mixed={strokeColorMixed} disabled={disabled} onCommit={v=>updateStroke({color:v})} onPreview={v=>v?updateStroke({color:v},true):onPreview(null)}/>{compositeNumber('描边粗细','stroke:width',n=>readStroke(nodeClass(n),isVectorKind(n.kind))?.width??defaultStroke.width,(n,width)=>strokePatch({...readStroke(nodeClass(n),isVectorKind(n.kind))??defaultStroke,width},isVectorKind(n.kind)),shapes,0)}{shapes.some(n=>!isVectorKind(n.kind))&&<Select label="描边位置" value={strokePosition==='mixed'?undefined:strokePosition} options={options([['inside','内'],['center','居中'],['outside','外']])} disabled={disabled} onChange={position=>updateStroke({position:position as StrokeValue['position']})}/>}<Select label="描边样式" value={strokeStyle==='mixed'?undefined:strokeStyle} options={options([['solid','实线'],['dashed','虚线'],['dotted','点线']])} disabled={disabled||shapes.every(n=>isVectorKind(n.kind))} onChange={style=>updateStroke({style:style as StrokeValue['style']})}/></>:<p className="rea-field-help">添加一个描边</p>}</PropertySection>}
     {visibility.appearance&&<PropertySection title="效果">{shapes.some(n=>shadowList(n)===undefined)&&<p className="rea-field-help">已有阴影无法安全解析，请在检查标签中查看。</p>}{shadowSection(false)}{shadowSection(true)}{(['blur','backdrop-blur'] as const).map(group=>{const title=group==='blur'?'图层模糊':'背景模糊',exists=shapes.some(n=>readProperty(nodeClass(n),group)!==undefined),saved=shapes.some(n=>savedEffects.has(`${n.id}:${group}`));return <div className="rea-effect" key={group}><div className="flex items-center gap-2"><span className="flex-1 text-xs">{title}</span><label className="rea-toggle"><input type="checkbox" aria-label={`显示${title}`} checked={exists} disabled={disabled||(!exists&&!saved)} onChange={e=>{const enabled=e.target.checked;patch(group,n=>{const key=`${n.id}:${group}`;if(!enabled)savedEffects.set(key,num(n,group));return{[group]:enabled?savedEffects.get(key)??8:null};},shapes);}}/>显示</label><IconButton label={exists?`移除${title}`:`添加${title}`} disabled={disabled} onClick={()=>patch(group,()=>({[group]:exists?null:8}),shapes)}>{exists?<Minus size={13}/>:<Plus size={13}/>}</IconButton></div>{exists&&number(group,`${title}半径`,{min:0,subset:shapes})}</div>;})}</PropertySection>}
     {visibility.text&&<PropertySection title="文字">{texts.length===1&&<textarea className="rea-input min-h-20 resize-y" aria-label="文本内容" key={`${texts[0].id}:${textContent(texts[0].element.props.children)}`} defaultValue={textContent(texts[0].element.props.children)} disabled={texts[0].locked} onBlur={e=>{if(e.target.value!==textContent(texts[0].element.props.children))commit({label:'修改文字',ops:[{type:'text',pageId:page.id,id:texts[0].id,text:e.target.value}]},false);}}/>}
-      <label className="rea-select-label">字体{textField('font-family','字体','system-ui')}<datalist id="rea-fonts">{[...new Set([...systemFonts,...fonts.map(font=>font.label)])].map(v=><option key={v} value={v}/>)}</datalist></label>
+      <label className="rea-select-label">字体{textField('font-family','字体','system-ui')}<datalist id="rea-fonts">{[...new Set([...fontSuggestions,...fonts.map(font=>font.label)])].map(v=><option key={v} value={v}/>)}</datalist></label>
+      <Select label="搭配预设" value={(() => { const v = merged('font-family', texts); return v === undefined ? 'system-ui' : typeof v === 'string' && FONT_PAIRINGS.some(p => p.value === v) ? v : ''; })()} options={FONT_PAIRINGS.map(p => ({ value: p.value, label: p.name }))} disabled={!texts.some(n => !n.locked)} onChange={v => write('font-family', v, textNodes)} />
       {onImportFont&&<button className="rea-button w-full" type="button" disabled={!texts.some(n=>!n.locked)} onClick={()=>onImportFont(texts)}>导入字体…</button>}
       <Select label="字重" value={String(propertyNumber(merged('font-weight',texts))??(merged('font-weight',texts)==='mixed'?'':400))} options={[100,200,300,400,500,600,700,800,900].map(n=>({value:String(n),label:String(n)}))} disabled={!texts.some(n=>!n.locked)} onChange={v=>write('font-weight',Number(v),textNodes)}/>
       <div className="grid grid-cols-2 gap-2">{number('text-size','字号',{min:1,fallback:16,subset:texts})}{number('tracking','字间距 em',{subset:texts})}</div>

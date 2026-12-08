@@ -167,6 +167,9 @@ describe('generated system contract', () => {
 
     const editPrompt = systemPrompt('把主色改亮一点', draft, null, '', [], false);
     expect(editPrompt).toContain('当前设计系统草稿');
+    expect(editPrompt).toContain('内置跨平台开源字体');
+    expect(editPrompt).toContain('Plus Jakarta Sans');
+    expect(editPrompt).toContain('Smiley Sans');
   });
 
   it('keeps invalid values verbatim and lists every problem for the user', () => {

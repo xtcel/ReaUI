@@ -72,6 +72,17 @@ describe('SVG 序列化', () => {
     expect(svg).toContain('fill="#333333"');
   });
 
+  it('preserves multi-font fallback stacks in exported SVG text groups', () => {
+    const svg = serializeSvg(node({
+      children: [node({
+        kind: 'Text', x: 0, y: 0, width: 120, height: 24,
+        style: snapshot({ fontFamily: 'Inter, Noto Sans SC, sans-serif' }),
+        text: { lines: [{ text: 'Hello 世界', x: 0, y: 18 }] },
+      })],
+    }), { width: 120, height: 24 });
+    expect(svg).toContain('font-family="Inter, Noto Sans SC, sans-serif"');
+  });
+
   it('旋转图层包一层变换，容器裁切生成 clipPath', () => {
     const svg = serializeSvg(node({ kind: 'Frame', width: 200, height: 100, rotation: 15, style: snapshot({ overflow: 'hidden' }), children: [node({ kind: 'Rect', width: 50, height: 50 })] }), { width: 200, height: 100 });
     expect(svg).toContain('rotate(15)');

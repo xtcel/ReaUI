@@ -1,6 +1,7 @@
 import { compile } from 'tailwindcss';
 import theme from 'tailwindcss/theme.css?raw';
 import preflight from 'tailwindcss/preflight.css?raw';
+import { DEFAULT_MONO_STACK, DEFAULT_SANS_STACK, DEFAULT_SERIF_STACK } from '@rea/design/fonts';
 import { splitClassNames } from './parser';
 import { filterCandidates } from './filter';
 import type { StyleDiagnostic } from './filter';
@@ -10,7 +11,9 @@ export function collectCandidates(classNames: Iterable<string>): string[] {
   return [...new Set([...classNames].flatMap(splitClassNames))];
 }
 export class TailwindCompiler {
-  private compiler = compile(`@layer theme, base, components, utilities;\n@layer theme { ${theme} }\n@layer base { ${preflight} }\n@tailwind utilities;`);
+  private compiler = compile(
+    `@layer theme, base, components, utilities;\n@layer theme { ${theme} }\n@theme { --font-sans: ${DEFAULT_SANS_STACK}; --font-serif: ${DEFAULT_SERIF_STACK}; --font-mono: ${DEFAULT_MONO_STACK}; }\n@layer base { ${preflight} }\n@tailwind utilities;`,
+  );
   private known = new Set<string>();
   private css = '';
   private queue: Promise<unknown> = Promise.resolve();

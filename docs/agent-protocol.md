@@ -69,7 +69,7 @@ core/full profile 仅描述语言能力，不再决定复用策略。默认评�
 - 优先刻度：`p-6`、`w-80`、`gap-4`、`mt-8`。
 - 非刻度用任意值：`w-[317px]`、`left-[64px]`、`text-[30px]`、`bg-[#f7f8fa]`、`rounded-[10px]`。
 - 颜色一律写 16 进制：`bg-[#ffffff]`、`text-[#30343b]`、`border-[#e5e7eb]`、`stroke-[#98a2b3]`、`fill-none`。
-- 字体：`text-[28px]`、`font-medium`、`leading-[36px]`、`tracking-[0.2px]`。
+- 字体：`font-sans`（默认 `Inter` + `Noto Sans SC`）、`font-serif`（`Newsreader` + `Noto Serif SC`）、`font-mono`（`JetBrains Mono` + `Noto Sans SC`），或多字体组合 `font-['Plus_Jakarta_Sans','Noto_Sans_SC']`、`font-['Space_Grotesk','Noto_Sans_SC']`、`font-['Smiley_Sans','Noto_Sans_SC']`；字号字重行高 `text-[28px]`、`font-medium`、`leading-[36px]`、`tracking-[0.2px]`。中文混排时西文字体后请附带 `Noto_Sans_SC` 或 `Noto_Serif_SC`。
 - 阴影：`shadow-sm`、`shadow-md`；任意阴影用下划线代替空格：`shadow-[0_1px_2px_rgba(16,24,40,0.06)]`。
 - 布局：绝对定位用于精确还原；`flex flex-col gap-4 items-start justify-between` 用于容器内部。
 - 不使用百分比宽度、`vw/vh`、`calc()`、`env()`、自定义 `@apply`；只允许 `var(--rea-ds-*)` 设计令牌。
@@ -78,7 +78,7 @@ core/full profile 仅描述语言能力，不再决定复用策略。默认评�
 
 - 每文档最多 12 页；80 图层仅为软预算，不得为了压缩节点破坏布局分组或合并业务内容。
 - 不执行任何页面代码；页面里没有运行时。
-- 不引用外部字体、图片、图标库；图标用 `Vector` 的 `d` 路径或几何原语绘制。
+- 不引用外部/远程字体、图片或图标库；可使用内置 SIL OFL 1.1 离线字体（`Inter`、`Plus Jakarta Sans`、`Space Grotesk`、`Newsreader`、`JetBrains Mono`、`Noto Sans SC`、`Noto Serif SC`、`Smiley Sans`）与文档已导入的 `assets/fonts/` 字体，图标用 `Vector` 的 `d` 路径或几何原语绘制。
 - 可用 parameters / variants / overrides / binding / bindings 表达组件内容与状态；不得伪造 library 来源。
 - 文案使用中文，除非用户明确要求其他语言。
 
@@ -164,7 +164,7 @@ CLI 可通过 `reaui init ./design --system ./brand.json` 或 `reaui system set 
 
 提示词与校验共用同一个「是否已固定」判断：
 
-- 文档已固定（`design/system.json` 存在）：颜色、间距、圆角、阴影只能引用 `var(--rea-ds-*)`，例如 `bg-[var(--rea-ds-color-surface)]`、`rounded-[var(--rea-ds-radius-md)]`、`p-[var(--rea-ds-space-24)]`、`shadow-[var(--rea-ds-shadow-card)]`；字号与行高优先写 `text-[length:var(--rea-ds-type-body-size)]`。
+- 文档已固定（`design/system.json` 存在）：颜色、间距、圆角、阴影只能引用 `var(--rea-ds-*)`，例如 `bg-[var(--rea-ds-color-surface)]`、`rounded-[var(--rea-ds-radius-md)]`、`p-[var(--rea-ds-space-24)]`、`shadow-[var(--rea-ds-shadow-card)]`；字号与行高优先写 `text-[length:var(--rea-ds-type-body-size)]`，引用字体令牌须写 `font-[family-name:var(--rea-ds-typography-family)]`（不可省略 `family-name:`）。
 - 文档未固定：颜色、间距、圆角与字号使用十六进制与 px 字面量，**不得**写 `var(--rea-ds-*)`；使用已有页面风格和用户要求，不注入全局默认系统。
 - 位置与尺寸（`left` / `top` / `right` / `bottom` / `w-` / `h-`）始终使用设计 px，不使用间距令牌。
 - 组件规范按 `key` 引用；条目声明了 `component` 时优先写 `<Instance component="…" />`（full profile），不要重画矩形与文字。
@@ -192,7 +192,7 @@ $REAUI pack ./design --out ./design.reaui   # 有设计系统 warning 时需要�
 - 优先使用已有组件。同结构重复两次及以上时评估提取 Component/Instance；文字、数字用参数，状态用变体，图标差异可用实例参数，额外内容用插槽。一次性布局不强行组件化。不需要用户每次强调复用。
 - 一个业务图标对应独立容器、语义名称（如“搜索图标”）和局部 viewBox（如 `0 0 24 24`）。图标内多个轮廓可属于同一 Vector；禁止按颜色跨图标合并路径，禁止跨业务记录合并多行 Text。Rect/Frame/Line 能表达的内容优先用原语。
 - 优先结构化 `path`：`anchors/closed` 为首轮廓，`contours` 为后续轮廓数组，每项也有 `anchors/closed`，锚点 id 全路径唯一。新编辑器支持 A/a 转贝塞尔（转换误差界默认 0.01 SVG 用户单位）和多轮廓锚点编辑。孔洞保留整体 `[fill-rule:evenodd]`，或保留 nonzero 的轮廓方向，不拆成填实形状。
-- 80 图层仅为软预算。复杂还原优先保留语义层级、独立编辑与完整内容，不通过合并业务对象来压缩节点。使用已有字体，不下载字体。
+- 80 图层仅为软预算。复杂还原优先保留语义层级、独立编辑与完整内容，不通过合并业务对象来压缩节点。使用内置离线字体或文档已有字体，遇商业/系统私有字体时按视觉气质选用最接近的内置替身（如 `SF Pro` / `PingFang SC` → `font-sans`，`Circular` / `Poppins` → `Plus Jakarta Sans`），不下载远程字体。
 - `validate` 只证明格式/契约有效。交付前另运行 `reaui audit <dir> --json` 与最终 `.reaui` 审计；按 path/node/hint 修复，人工判断疑似重复和合并提示，披露保留的建议。不得将零格式错误称为视觉验收或可编辑性证明。
 - 新的复合 `path.contours` 需要包含本次改动的编辑器。旧编辑器兼容输出可保留独立 Vector 的原始 d，但必须说明无法在旧编辑器逐点编辑；不得承诺全面可编辑。
 

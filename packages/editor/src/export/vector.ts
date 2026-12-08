@@ -1,5 +1,6 @@
 import { parseCssColor } from './color';
 import type { Rgba } from './color';
+import { formatCssFontStack, parseFontStack } from '@rea/design/fonts';
 import { BLEND_MODES, imagePaintPath, parseGradient, readProperty } from '@rea/tailwind';
 import type { Gradient } from '@rea/tailwind';
 import { svgGradient, svgImagePattern } from '@rea/renderer-dom';
@@ -212,7 +213,7 @@ const snapshotOf = (computed: CSSStyleDeclaration): ExportSnapshot => ({
   borderWidth: parseFloat(computed.borderTopWidth) || 0,
   opacity: computed.opacity ? Number(computed.opacity) : 1,
   overflow: computed.overflow,
-  fontFamily: (computed.fontFamily || 'system-ui').replace(/["']/g, '').split(',')[0].trim(),
+  fontFamily: parseFontStack(computed.fontFamily || 'system-ui').join(', ') || 'system-ui',
   fontSize: parseFloat(computed.fontSize) || 16,
   fontWeight: computed.fontWeight || '400',
   fontStyle: computed.fontStyle || 'normal',
@@ -227,7 +228,7 @@ const fontMetrics = (style: ExportSnapshot) => {
   measureContext ??= document.createElement('canvas').getContext('2d');
   const fallback = { ascent: style.fontSize * .8, descent: style.fontSize * .2 };
   if (!measureContext) return fallback;
-  measureContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`;
+  measureContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize}px ${formatCssFontStack(style.fontFamily)}`;
   const metrics = measureContext.measureText('中Hjg');
   return {
     ascent: metrics.fontBoundingBoxAscent ?? fallback.ascent,
