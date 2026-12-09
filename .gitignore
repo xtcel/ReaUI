@@ -6,6 +6,11 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.apple.example
+*.p8
+*.p12
+*.cer
+*.mobileprovision
 .impeccable/
 .pnpm-store/
 test-results/

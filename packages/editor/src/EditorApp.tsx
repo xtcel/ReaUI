@@ -41,6 +41,7 @@ import type { PreparedImage } from './session/images';
 import { describeIssues, ensureSvgFontsLoaded, isSvgFile, svgLayerFragment } from './session/svgImport';
 import { pickDocumentFile, pickImageFiles, pickLocalFile, saveFile } from './platform';
 import { bindSaveShortcut } from './session/saveShortcut';
+import { bindOpenShortcut } from './session/openShortcut';
 import { rightTabAfterSelection } from './session/panelTabs';
 import { ComponentAssets } from './components/ComponentAssets';
 import { ExportDialog } from './components/ExportDialog';
@@ -558,6 +559,15 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
     reorder(ids: string[]) { model.execute({ type: 'reorderPages', ids }, '页面排序'); },
   };
   function run(action: () => Promise<unknown>) { void action().catch(error => model.setNotice(String(error))); }
+  /** ⌘O 与主菜单共用：选择本地 .reaui 后作为当前文档打开，并沿用来源路径自动写回。 */
+  async function importLocalDocument() {
+    if (openingFile.current) return;
+    openingFile.current = true;
+    try {
+      const picked = await pickDocumentFile();
+      if (picked) await model.importFile(picked.file, picked.path);
+    } finally { openingFile.current = false; }
+  }
   async function exportDocument(): Promise<void> { await model.saveAs(); }
   /** 导出图片：只导当前选中的图层（多选各自一份）；多个文件打包成 ZIP，只弹一次保存框。 */
   async function exportImages(format: ExportFormat, scale: number, suffix = '') {
@@ -577,11 +587,25 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
       model.setNotice(`已导出 ${files.length} 个 ${format.toUpperCase()} 文件。`);
     } catch (error) { setExportOpen(false); model.setNotice(String(error)); }
   }
+  const openingFile = useRef(false);
   const saveHandlers = useRef({ editingId: null as string | null, model });
   saveHandlers.current = { editingId, model };
   useEffect(() => bindSaveShortcut(window, {
     isEditingText: () => Boolean(saveHandlers.current.editingId),
     onSave: saveAs => run(() => saveAs ? saveHandlers.current.model.saveAs() : saveHandlers.current.model.save()),
+  }), []);
+  // ⌘/Ctrl+O：弹窗、菜单与行内重命名期间让位给它们，避免叠出第二个文件对话框。
+  const openHandlers = useRef({ blocked: false, open: () => {} });
+  openHandlers.current = {
+    blocked: Boolean(showDocuments || shortcuts || renaming || showSystem || exportOpen || editingId),
+    open: () => run(importLocalDocument),
+  };
+  useEffect(() => bindOpenShortcut(window, {
+    onOpen: () => {
+      const handlers = openHandlers.current;
+      if (handlers.blocked || document.querySelector('dialog[open], [role="menu"]')) return;
+      handlers.open();
+    },
   }), []);
   useEffect(() => {
     const blocked=(target:EventTarget|null)=>showDocuments||shortcuts||editingId||document.querySelector('[role="menu"],dialog[open]')||(target instanceof HTMLElement&&target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));
@@ -642,7 +666,7 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
     {onHome && <IconButton label="返回首页" onClick={onHome}><Home size={17} /></IconButton>}
     <Menu label="主菜单" items={[
       { label: '新建文档', action: () => run(() => model.create()) }, { label: '打开文档…', action: () => setShowDocuments(true) },
-      { label: '重命名文档', action: () => setRenaming(true) }, { label: '导入 .reaui…', action: () => run(async () => { const picked = await pickDocumentFile(); if (picked) await model.importFile(picked.file, picked.path); }) },
+      { label: '重命名文档', action: () => setRenaming(true) }, { label: '打开本地 .reaui 文件…', shortcut: '⌘/Ctrl+O', action: () => run(importLocalDocument) },
       { label: '插入图片或 SVG…', action: chooseImages },
       { label: '保存', shortcut: '⌘/Ctrl+S', action: () => run(() => model.save()) },
       { label: '另存为 .reaui…', shortcut: '⌘/Ctrl+Shift+S', action: () => run(exportDocument) },
@@ -696,5 +720,5 @@ function openRulerMenu(zone: RulerZone, x: number, y: number) {
   {exportOpen && <ExportDialog count={exportCount} onClose={() => setExportOpen(false)} onExport={exportImages} />}
   {showSystem && <DesignSystemDialog model={model} onClose={() => setShowSystem(false)} onEdit={onEditSystem} choices={systemChoices} />}
   {contextMenu && <ContextMenu label={contextMenu.rulerZone ? '标尺操作' : contextMenu.guideId ? '参考线操作' : menuActions ? '图层操作' : '画布操作'} x={contextMenu.x} y={contextMenu.y} entries={menuEntries} onClose={() => { setContextMenu(null); updateHover('menu', null); }} />}
-  {shortcuts && <Dialog title="快捷键一览" onClose={() => setShortcuts(false)}><dl className="grid grid-cols-[1fr_auto] gap-x-8 gap-y-3 text-xs">{[['移动 / 画框 / 文字 / 抓手', 'V / F / T / H'], ['矩形 / 椭圆', 'R / O'], ['撤销 / 重做', '⌘/Ctrl+Z / ⌘/Ctrl+Shift+Z'], ['保存 / 另存为', '⌘/Ctrl+S / ⇧⌘S'], ['适应全部 / 适应选中 / 100%', 'Shift+1 / Shift+2 / Shift+0'], ['放大 / 缩小', '+ / −'], ['平移画布', '空格+拖动 / 中键拖动'], ['移动图层 / 大步移动', '方向键 / Shift+方向键'], ['加选 / 穿透选择', 'Shift+单击 / ⌘/Ctrl+单击'], ['框选：包含 / 穿透 / 反选', 'Alt / ⌘/Ctrl / Shift+拖动'], ['进入 / 父级 / 同级', 'Enter / Shift+Enter / Tab'], ['全选 / 编组 / 取消编组', '⌘/Ctrl+A / G / Shift+G'], ['用画框包裹 / 重复', '⌘/Ctrl+Alt+G / ⌘/Ctrl+D'], ['前移 / 后移 / 置顶或置底', '⌘/Ctrl+] / [ / 加 Alt'], ['复制 / 剪切 / 粘贴', '⌘/Ctrl+C / X / V'], ['显示 / 隐藏 · 锁定 / 解锁', '⇧⌘H / ⇧⌘L'], ['水平 / 垂直翻转', 'Shift+H / Shift+V'], ['自动布局 / 粘贴并替换', 'Shift+A / ⇧⌘R'], ['等比 / 中心缩放 / 旋转步长', 'Shift / Alt / Shift 15°'], ['编辑文字 / 提交 / 取消', '双击或 Enter / ⌘/Ctrl+Enter / Esc'], ['直角 / 圆角切换', '双击圆角'], ['显示 / 隐藏标尺', '⌃R'], ['删除图层 / 取消手势', 'Delete / Esc']].map(([label, key]) => <div key={label} className="contents"><dt>{label}</dt><dd className="text-right text-[var(--rea-muted)]">{key}</dd></div>)}</dl></Dialog>}</>;
+  {shortcuts && <Dialog title="快捷键一览" onClose={() => setShortcuts(false)}><dl className="grid grid-cols-[1fr_auto] gap-x-8 gap-y-3 text-xs">{[['移动 / 画框 / 文字 / 抓手', 'V / F / T / H'], ['矩形 / 椭圆', 'R / O'], ['撤销 / 重做', '⌘/Ctrl+Z / ⌘/Ctrl+Shift+Z'], ['保存 / 另存为', '⌘/Ctrl+S / ⇧⌘S'], ['打开本地 .reaui 文件', '⌘/Ctrl+O'], ['适应全部 / 适应选中 / 100%', 'Shift+1 / Shift+2 / Shift+0'], ['放大 / 缩小', '+ / −'], ['平移画布', '空格+拖动 / 中键拖动'], ['移动图层 / 大步移动', '方向键 / Shift+方向键'], ['加选 / 穿透选择', 'Shift+单击 / ⌘/Ctrl+单击'], ['框选：包含 / 穿透 / 反选', 'Alt / ⌘/Ctrl / Shift+拖动'], ['进入 / 父级 / 同级', 'Enter / Shift+Enter / Tab'], ['全选 / 编组 / 取消编组', '⌘/Ctrl+A / G / Shift+G'], ['用画框包裹 / 重复', '⌘/Ctrl+Alt+G / ⌘/Ctrl+D'], ['前移 / 后移 / 置顶或置底', '⌘/Ctrl+] / [ / 加 Alt'], ['复制 / 剪切 / 粘贴', '⌘/Ctrl+C / X / V'], ['显示 / 隐藏 · 锁定 / 解锁', '⇧⌘H / ⇧⌘L'], ['水平 / 垂直翻转', 'Shift+H / Shift+V'], ['自动布局 / 粘贴并替换', 'Shift+A / ⇧⌘R'], ['等比 / 中心缩放 / 旋转步长', 'Shift / Alt / Shift 15°'], ['编辑文字 / 提交 / 取消', '双击或 Enter / ⌘/Ctrl+Enter / Esc'], ['直角 / 圆角切换', '双击圆角'], ['显示 / 隐藏标尺', '⌃R'], ['删除图层 / 取消手势', 'Delete / Esc']].map(([label, key]) => <div key={label} className="contents"><dt>{label}</dt><dd className="text-right text-[var(--rea-muted)]">{key}</dd></div>)}</dl></Dialog>}</>;
 }

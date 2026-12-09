@@ -26,11 +26,67 @@ pnpm desktop:build      # 使用当前主机架构；macOS 配置同样输出 ap
 | 应用 | `target/aarch64-apple-darwin/release/bundle/macos/ReaUI.app` |
 | 安装镜像 | `target/aarch64-apple-darwin/release/bundle/dmg/ReaUI_<版本>_aarch64.dmg` |
 
-桌面安装包版本以 git tag 为准：`v0.2.0` 打出 `0.2.0`，不需要每次改 `package.json`。`pnpm desktop:build*` 先按 `REAUI_VERSION` 环境变量 → GitHub tag → HEAD 上的 `v*` tag → 根 `package.json` 的顺序解析版本（见 `scripts/app-version.mjs`），去掉 `v` 前缀后通过 `tauri build --config '{"version":"…"}'` 覆盖打包配置，并注入 `REAUI_VERSION` 让关于页显示同一版本。未打 tag 的本地构建回退 `package.json` 的 `version`；GitHub Actions 在 tag 推送时把 tag 名传给 `REAUI_VERSION`。
+桌面安装包版本以 git tag 为准：`v0.2.0` 打出 `0.2.0`，不需要每次改 `package.json`。`pnpm desktop:build*` 先按 `REAUI_VERSION` 环境变量 → GitHub tag → HEAD 上的 `v*` tag → 根 `package.json` 的顺序解析版本（见 `scripts/app-version.mjs`），去掉 `v` 前缀后通过 `tauri build --config '{"version":"…"}'` 覆盖打包配置，并注入 `REAUI_VERSION` 让关于页显示同一版本；`desktop:build:mac:signed` 复用同一解析器。未打 tag 的本地构建回退 `package.json` 的 `version`；GitHub Actions 在 tag 推送时把 tag 名传给 `REAUI_VERSION`。
 
 macOS 的应用与 DMG 卷图标只取自 `src-tauri/icons/icon.icns`（源图 `designs/reaui-desktop-logo/png/reaui-app-icon-1024.png`）。换图标必须重新打包，`tauri build` 会把该文件原样复制到 `ReaUI.app/Contents/Resources/icon.icns`。
 
-可从 Finder 打开 `.app`；DMG 内提供应用安装入口。当前产物用于本机测试，仅有链接器临时签名，尚未进行 Developer ID 签名或 Apple 公证。
+可从 Finder 打开 `.app`；DMG 内提供应用安装入口。`pnpm desktop:build:mac` 仍用于本机快速构建（无 Apple Developer ID 签名）；对外分发请使用下方的 Developer ID 签名与公证流程（Bundle ID：`com.xtcel.reaui`）。
+
+## Apple Developer ID 签名与公证
+
+桌面端在 [tauri.conf.json](../src-tauri/tauri.conf.json) 中配置了 Bundle ID `com.xtcel.reaui` 与 `hardenedRuntime: true`。注意切换 Bundle ID 后，本机应用数据目录将从 `com.reaui.desktop` 迁移到 `com.xtcel.reaui`。
+
+### 1. 一键自动化配置（推荐，基于 `asc`）
+
+借助 [asc](https://asccli.sh/)（`brew install asc`），无需在 Apple 后台和 GitHub 网页端手动配置证书与 Secrets：
+
+1. 在 App Store Connect「用户和访问 → 集成 → App Store Connect API」生成具备 **Admin / Account Holder** 权限的 API Key，记录 `Key ID`、`Issuer ID` 并保存下载的 `AuthKey_<KeyID>.p8`。
+2. 如需同步 CI Secrets，确保本机已登录 GitHub CLI（`gh auth status`）。
+3. 运行一键配置脚本（或在 `.env.apple.local` 中填好 `APPLE_API_KEY`、`APPLE_API_ISSUER`、`APPLE_API_KEY_PATH` 后直接运行）：
+
+   ```bash
+   brew install asc
+   pnpm desktop:setup:mac:signing \
+     --key-id YOUR_KEY_ID \
+     --issuer-id YOUR_ISSUER_ID \
+     --key-path ~/Downloads/AuthKey_YOUR_KEY_ID.p8
+   ```
+
+   该脚本会自动登录 `asc`、注册 `com.xtcel.reaui` Bundle ID（如尚未存在）、申请 `DEVELOPER_ID_APPLICATION` 证书并导出 `.p12` 备份到 `~/.asc/reaui/`、导入登录钥匙串、更新 `.env.apple.local`，并自动通过 `gh secret set` 同步全部 6 个 GitHub Actions Secrets（重复运行默认复用本地 `.p12` 备份，不会重复消耗 Apple 证书配额；如需重新申请可加 `--force-new-cert`）。
+
+   > 如果 `asc` 因非 Account Holder 权限无法直接创建 `Developer ID Application` 证书，由 Account Holder 在网页端签发并导出 `.p12` 后，可加 `--reuse-local-p12 <p12路径>`（配合 `APPLE_CERTIFICATE_PASSWORD`）直接完成钥匙串导入、`.env.apple.local` 更新与 GitHub Secrets 同步。
+
+### 2. 本地签名与公证打包
+
+若已按上方完成一键配置，或手动导入了 **Developer ID Application** 证书并配置好 `.env.apple.local`（可参考 `.env.apple.example` 复制创建）：
+
+```bash
+pnpm desktop:check:mac:signing           # 检查 Developer ID 证书与公证凭据
+pnpm desktop:build:mac:signed            # 构建、签名、公证并自动校验 .app 与 .dmg
+pnpm desktop:verify:mac                  # 单独复验已有产物（跳过公证检查可加 --skip-notarize）
+```
+
+如需仅本地测试签名、暂不提交公证，可运行 `node scripts/build-mac-signed.mjs --skip-notarize`。
+
+### 3. GitHub Actions 自动发布（手动配置参考）
+
+打 `v*` 标签触发 [desktop-release.yml](../.github/workflows/desktop-release.yml) 时，macOS job 会导入临时钥匙串、完成签名与公证并校验产物。请在仓库 **Settings → Secrets and variables → Actions** 中配置以下 Secrets：
+
+| Secret | 必填 | 说明 |
+|---|---|---|
+| `APPLE_CERTIFICATE` | 是 | 从钥匙串导出的 `Developer ID Application` `.p12` 文件的 Base64 编码 |
+| `APPLE_CERTIFICATE_PASSWORD` | 是 | 导出 `.p12` 时设置的密码 |
+| `APPLE_SIGNING_IDENTITY` | 否 | 证书完整名称（`.p12` 中仅包含 1 张 `Developer ID Application` 证书时可留空） |
+| `APPLE_API_KEY` | 是 | App Store Connect API Key ID |
+| `APPLE_API_ISSUER` | 是 | App Store Connect API Issuer ID（UUID） |
+| `APPLE_API_KEY_P8` | 是 | `AuthKey_<KeyID>.p8` 文件内容或其 Base64 编码 |
+
+导出 Base64 参考命令：
+
+```bash
+base64 -i DeveloperID.p12 | pbcopy
+base64 -i AuthKey_YOUR_KEY_ID.p8 | pbcopy
+```
 
 ## 打开和编辑应用设计稿
 
