@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, LoaderCircle, MessageSquare, Plus, RotateCcw, SquareTerminal, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, LoaderCircle, MessageSquare, Plus, RotateCcw, ShieldQuestion, SquareTerminal, Trash2 } from 'lucide-react';
 import { tokenUsage } from '@rea/design-system';
 import { exportReaui, unpinTransaction } from '@rea/storage';
 import type { DocumentSummary } from '@rea/storage';
@@ -15,10 +15,12 @@ import type { AgentConfig, ProjectContext } from './client';
 import type { DesignSystem } from './designSystem';
 import { pinnedAgentSystem } from './designSystem';
 import { agentCandidateFiles } from '../session/agent';
-import { apiFilesSchema, apiWorkspacePrompt, attachmentContext, designSources, workspacePrompt, workspaceSchema } from './generation';
+import { apiFilesSchema, apiWorkspacePrompt, attachmentContext, designSources, formatConfirmationFeedback, parseConfirmation, workspacePrompt, workspaceSchema } from './generation';
+import type { AgentConfirmationResponse } from './generation';
+import { AgentConfirmDialog } from './AgentConfirmDialog';
 import { useAgentTask } from './useAgentTask';
 import { AGENT_SESSION_FILE, activeSession, addSession, createStore, legacyStore, parseStore, removeSession, selectSession, serializeStore, writeTurns } from './sessions';
-import type { AgentRef, AgentSession, AgentSessionStore, AgentTurn } from './sessions';
+import type { AgentConfirmationRecord, AgentRef, AgentSession, AgentSessionStore, AgentTurn } from './sessions';
 import type { AgentCanvasContext } from './context';
 import { elementContext } from './elementContext';
 import { changesBetween, changesToRefs, classifyChanges } from './scope';
@@ -88,10 +90,12 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sessionMenu, setSessionMenu] = useState(false);
   const [deleting, setDeleting] = useState<AgentSession | null>(null);
+  const [confirmDialogTurnId, setConfirmDialogTurnId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const latest = useRef(props); latest.current = props;
   const sending = useRef(false), cancelled = useRef(false), alive = useRef(true);
   const started = useRef('');
+  const pendingContext = useRef<Map<string, { context: ProjectContext | null; referenceText: string; conversation: string; elementRefs: AgentRef[]; selectionText: string }>>(new Map());
   const input = useRef<HTMLTextAreaElement>(null), fileInput = useRef<HTMLInputElement>(null), log = useRef<HTMLDivElement>(null), sessionButton = useRef<HTMLButtonElement>(null);
   const follow = useRef(true);
   const session = store ? activeSession(store) : null;
@@ -182,6 +186,169 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
   async function openSettings() {
     if (await openSettingsWindow() === 'in-app') setSettingsOpen(true);
   }
+  async function runAgentPass(params: {
+    id: string;
+    text: string;
+    context: ProjectContext | null;
+    referenceText: string;
+    conversation: string;
+    elementRefs: AgentRef[];
+    selectionText: string;
+    confirmations: AgentConfirmationRecord[];
+    events: string[];
+    existingChanged?: AgentRef[];
+    existingOutside?: AgentRef[];
+  }) {
+    const { id, text, context, referenceText, conversation, elementRefs, selectionText, confirmations, events } = params;
+    const addEvent = (event: string) => {
+      if (!events.includes(event)) {
+        events.push(event);
+        if (events.length > 80) events.splice(1, 1);
+        update(id, { events: [...events] });
+      }
+    };
+    const changedRefs = new Map<string, AgentRef>((params.existingChanged ?? []).map(ref => [`${ref.pageId}:${ref.designId}`, ref]));
+    const outsideRefs = new Map<string, AgentRef>((params.existingOutside ?? []).map(ref => [`${ref.pageId}:${ref.designId}`, ref]));
+    const collect = (target: Map<string, AgentRef>, changes: AgentRef[]) => {
+      for (const ref of changes) target.set(`${ref.pageId}:${ref.designId}`, ref);
+    };
+    const current = latest.current.model.latest() ?? latest.current.model.current!;
+    if (current.manifest.id !== documentId) throw new Error('项目已切换，请重新发送需求。');
+    const systemInput = current.system ? pinnedAgentSystem(current.system) : null;
+    let sources = designSources(current.files), expectedRev = current.rev, feedback = '';
+    const confirmationFeedback = formatConfirmationFeedback(
+      confirmations.map(item => ({ request: item.request, response: item.response })),
+    );
+    const apiMode = !!config.provider;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let validationError = '', lastPreview = '', receivedPreview = false;
+      const promptBody = `${text}${confirmationFeedback}${feedback}`;
+      const agentPrompt = apiMode
+        ? apiWorkspacePrompt(promptBody, systemInput, context, referenceText, conversation, { ...current.files, ...sources }, selectionText)
+        : workspacePrompt(promptBody, systemInput, context, referenceText, conversation, current.files, selectionText);
+      const result = await task.generate(agentPrompt, apiMode ? apiFilesSchema : workspaceSchema, config, '', {
+        files: sources,
+        onStatus(status) {
+          if (cancelled.current || !alive.current) throw new Error('已停止生成。');
+          const latestSession = latest.current.model.latest() ?? latest.current.model.current;
+          if (latestSession?.manifest.id !== documentId || latestSession.rev !== expectedRev) throw new Error('画布已被编辑或项目已切换，已停止 AI 更新。请基于当前设计重新发送需求。');
+          for (const event of status.events) addEvent(event);
+          if (status.previewError) { validationError = status.previewError; lastPreview = ''; addEvent('正在等待完整的设计文件…'); return; }
+          if (!status.preview) return;
+          const signature = JSON.stringify(status.preview);
+          if (signature === lastPreview) return;
+          lastPreview = signature; receivedPreview = true;
+          try {
+            const validated = designSources(agentCandidateFiles(latestSession, status.preview));
+            const report = classifyChanges(changesBetween(sources, validated), elementRefs);
+            const nextRev = model.applyAgentFiles(documentId, expectedRev, validated, id);
+            if (nextRev !== expectedRev) addEvent(`已校验并同步到画布 · 更新 ${nextRev - expectedRev}`);
+            collect(changedRefs, changesToRefs(report.inside));
+            collect(outsideRefs, changesToRefs(report.outside));
+            if (report.inside.length) canvas.markTouched(report.inside.map(change => change.designId));
+            expectedRev = nextRev; sources = validated; validationError = '';
+          } catch (error) {
+            validationError = error instanceof Error ? error.message : String(error);
+            addEvent('正在校验页面，等待完整有效的设计文件…');
+          }
+        },
+      });
+      const confirmation = result && typeof result === 'object' && 'confirmation' in result
+        ? parseConfirmation(result.confirmation)
+        : null;
+      if (confirmation) {
+        addEvent(`等待用户确认：${confirmation.title}`);
+        update(id, {
+          state: 'awaiting_confirmation',
+          pendingConfirmation: confirmation,
+          changed: [...changedRefs.values()],
+          outside: [...outsideRefs.values()],
+        });
+        if (alive.current) setConfirmDialogTurnId(id);
+        return;
+      }
+      if (!receivedPreview && !validationError) validationError = apiMode ? '模型没有返回可用的设计文件。' : 'Agent 没有返回设计文件。请直接编辑工作区中的页面。';
+      if (!validationError && expectedRev === current.rev && current.pages.values().next().value!.page.nodes.size === 1) validationError = apiMode ? '模型没有返回页面内容，请补充更具体的需求。' : 'Agent 没有创建页面内容，请直接写入有效的设计文件。';
+      if (validationError) {
+        if (attempt === 1) throw new Error(`设计校验失败：${validationError}。已保留最后一次有效设计，请调整需求后重试。`);
+        addEvent('设计未通过静态校验，正在自动修复（1/1）…');
+        feedback = `\n\n上一轮未通过校验：${validationError}。请在当前有效设计基础上修复并完成原需求。上一轮文件（仅供修复参考）：${lastPreview.slice(0, 70_000)}`;
+        continue;
+      }
+      const summary = result && typeof result === 'object' && 'summary' in result && typeof result.summary === 'string' ? result.summary.slice(0, 4000) : '设计已更新，可以在右侧画布继续编辑。';
+      addEvent('设计已完成，修改已同步到画布');
+      pendingContext.current.delete(id);
+      update(id, { state: 'completed', reply: summary, pendingConfirmation: undefined, changed: [...changedRefs.values()], outside: [...outsideRefs.values()] });
+      return;
+    }
+  }
+
+  async function handleConfirmResponse(turn: AgentTurn, response: AgentConfirmationResponse) {
+    const request = turn.pendingConfirmation;
+    if (!request) return;
+    setConfirmDialogTurnId(null);
+    const record: AgentConfirmationRecord = { request, response, decidedAt: new Date().toISOString() };
+    const nextConfirmations = [...(turn.confirmations ?? []), record];
+    if (response.decision === 'cancelled') {
+      pendingContext.current.delete(turn.id);
+      const events = [...turn.events, '用户已取消确认'];
+      update(turn.id, {
+        state: 'cancelled',
+        pendingConfirmation: undefined,
+        confirmations: nextConfirmations,
+        events,
+        reply: response.input ? `已取消确认（${response.input}）。` : '已取消该确认步骤。',
+      });
+      flush();
+      return;
+    }
+    if (sending.current || task.running) return;
+    sending.current = true; cancelled.current = false; follow.current = true;
+    const label = response.selectedOptionLabel ?? response.selectedOptionId ?? '已确认继续';
+    const events = [...turn.events, `用户已确认：${label}${response.input ? `（${response.input}）` : ''}`];
+    update(turn.id, {
+      state: 'running',
+      pendingConfirmation: undefined,
+      confirmations: nextConfirmations,
+      events,
+    });
+    flush();
+    try {
+      const saved = pendingContext.current.get(turn.id);
+      const elementRefs = saved?.elementRefs ?? turn.refs ?? [];
+      const pages = new Map([...(model.current?.pages ?? []), ...(model.current?.componentPages ?? [])]);
+      const selectionText = saved?.selectionText ?? elementContext(pages, elementRefs).text;
+      const context = saved ? saved.context : (project ? await agentRequest<ProjectContext>('project', { path: project.path }) : null);
+      const conversation = saved?.conversation ?? sessionTurns().filter(t => t.id !== turn.id).slice(-6).map(t => `用户：${t.text}\nAgent：${t.reply ?? ''}`).join('\n');
+      const referenceText = saved?.referenceText ?? '';
+      if (!saved) pendingContext.current.set(turn.id, { context, referenceText, conversation, elementRefs, selectionText });
+      await runAgentPass({
+        id: turn.id,
+        text: turn.text,
+        context,
+        referenceText,
+        conversation,
+        elementRefs,
+        selectionText,
+        confirmations: nextConfirmations,
+        events,
+        existingChanged: turn.changed,
+        existingOutside: turn.outside,
+      });
+    } catch (error) {
+      pendingContext.current.delete(turn.id);
+      update(turn.id, {
+        state: cancelled.current ? 'cancelled' : 'failed',
+        pendingConfirmation: undefined,
+        reply: cancelled.current ? '已停止生成，保留已同步的设计。' : error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      sending.current = false;
+      flush();
+      void latest.current.model.flush?.().catch(() => {});
+    }
+  }
+
   async function send(request?: DesignRequest) {
     const text = (request?.text ?? prompt).trim();
     if (!text || sending.current || !loaded || !storeRef.current) return;
@@ -205,10 +372,6 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
     canvas.clearRefs();
     setPrompt(''); setAttachments([]); setReferences([]);
     flush();
-    const changedRefs = new Map<string, AgentRef>(), outsideRefs = new Map<string, AgentRef>();
-    const collect = (target: Map<string, AgentRef>, changes: AgentRef[]) => {
-      for (const ref of changes) target.set(`${ref.pageId}:${ref.designId}`, ref);
-    };
     try {
       const referenceFiles = await Promise.all(refs.map(async ref => {
         const record = await model.storage.getDocument(ref.id);
@@ -224,56 +387,22 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
       if (current.manifest.id !== documentId) throw new Error('项目已切换，请重新发送需求。');
       systemInput = current.system ? pinnedAgentSystem(current.system) : null;
       update(id, { system: systemInput?.ref, context: `${current.system?.name ?? '未设置设计系统'}${selectedProject ? ` · ${selectedProject.name}` : ''}` });
-      let sources = designSources(current.files), expectedRev = current.rev, feedback = '';
       setPreparing(false);
-      const apiMode = !!config.provider;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        let validationError = '', lastPreview = '', receivedPreview = false;
-        const agentPrompt = apiMode
-          ? apiWorkspacePrompt(`${text}${feedback}`, systemInput, context, referenceText, conversation, { ...current.files, ...sources }, selection.text)
-          : workspacePrompt(`${text}${feedback}`, systemInput, context, referenceText, conversation, current.files, selection.text);
-        const result = await task.generate(agentPrompt, apiMode ? apiFilesSchema : workspaceSchema, config, '', {
-          files: sources,
-          onStatus(status) {
-            if (cancelled.current || !alive.current) throw new Error('已停止生成。');
-            const latestSession = latest.current.model.latest() ?? latest.current.model.current;
-            if (latestSession?.manifest.id !== documentId || latestSession.rev !== expectedRev) throw new Error('画布已被编辑或项目已切换，已停止 AI 更新。请基于当前设计重新发送需求。');
-            for (const event of status.events) addEvent(event);
-            if (status.previewError) { validationError = status.previewError; lastPreview = ''; addEvent('正在等待完整的设计文件…'); return; }
-            if (!status.preview) return;
-            const signature = JSON.stringify(status.preview);
-            if (signature === lastPreview) return;
-            lastPreview = signature; receivedPreview = true;
-            try {
-              const validated = designSources(agentCandidateFiles(latestSession, status.preview));
-              const report = classifyChanges(changesBetween(sources, validated), elementRefs);
-              const nextRev = model.applyAgentFiles(documentId, expectedRev, validated, id);
-              if (nextRev !== expectedRev) addEvent(`已校验并同步到画布 · 更新 ${nextRev - expectedRev}`);
-              collect(changedRefs, changesToRefs(report.inside));
-              collect(outsideRefs, changesToRefs(report.outside));
-              if (report.inside.length) canvas.markTouched(report.inside.map(change => change.designId));
-              expectedRev = nextRev; sources = validated; validationError = '';
-            } catch (error) {
-              validationError = error instanceof Error ? error.message : String(error);
-              addEvent('正在校验页面，等待完整有效的设计文件…');
-            }
-          },
-        });
-        if (!receivedPreview && !validationError) validationError = apiMode ? '模型没有返回可用的设计文件。' : 'Agent 没有返回设计文件。请直接编辑工作区中的页面。';
-        if (!validationError && expectedRev === current.rev && current.pages.values().next().value!.page.nodes.size === 1) validationError = apiMode ? '模型没有返回页面内容，请补充更具体的需求。' : 'Agent 没有创建页面内容，请直接写入有效的设计文件。';
-        if (validationError) {
-          if (attempt === 1) throw new Error(`设计校验失败：${validationError}。已保留最后一次有效设计，请调整需求后重试。`);
-          addEvent('设计未通过静态校验，正在自动修复（1/1）…');
-          feedback = `\n\n上一轮未通过校验：${validationError}。请在当前有效设计基础上修复并完成原需求。上一轮文件（仅供修复参考）：${lastPreview.slice(0, 70_000)}`;
-          continue;
-        }
-        const summary = result && typeof result === 'object' && 'summary' in result && typeof result.summary === 'string' ? result.summary.slice(0, 4000) : '设计已更新，可以在右侧画布继续编辑。';
-        addEvent('设计已完成，修改已同步到画布');
-        update(id, { state: 'completed', reply: summary, changed: [...changedRefs.values()], outside: [...outsideRefs.values()] });
-        return;
-      }
+      pendingContext.current.set(id, { context, referenceText, conversation, elementRefs, selectionText: selection.text });
+      await runAgentPass({
+        id,
+        text,
+        context,
+        referenceText,
+        conversation,
+        elementRefs,
+        selectionText: selection.text,
+        confirmations: [],
+        events,
+      });
     } catch (error) {
-      update(id, { state: cancelled.current ? 'cancelled' : 'failed', reply: cancelled.current ? '已停止生成，保留已同步的设计。' : error instanceof Error ? error.message : String(error), changed: [...changedRefs.values()], outside: [...outsideRefs.values()] });
+      pendingContext.current.delete(id);
+      update(id, { state: cancelled.current ? 'cancelled' : 'failed', reply: cancelled.current ? '已停止生成，保留已同步的设计。' : error instanceof Error ? error.message : String(error) });
     } finally {
       sending.current = false;
       if (alive.current) setPreparing(false);
@@ -282,6 +411,9 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
     }
   }
 
+  const activeConfirmTurn = confirmDialogTurnId
+    ? turns.find(turn => turn.id === confirmDialogTurnId && turn.state === 'awaiting_confirmation' && turn.pendingConfirmation)
+    : undefined;
   const pinnedSystem = model.current?.system ?? null;
   const tokenReferenceCount = useMemo(
     () => (pinnedSystem && model.current ? tokenUsage(model.current.files).count : 0),
@@ -298,9 +430,11 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
       {!turns.length && <div className="rea-agent-empty"><MessageSquare size={24} /><h2>一起完善这个设计</h2><p>描述页面、布局或图层的改动。Agent 的执行进度会显示在这里，设计会同步到画布。</p></div>}
       {turns.map(turn => <article className="rea-agent-turn" key={turn.id}>
         <div className="rea-agent-request"><p>{turn.text}</p>{turn.refs && turn.refs.length > 0 && <small className="rea-agent-request-refs">引用元素：{turn.refs.map(ref => ref.name).join('、')}</small>}{turn.files.length > 0 && <small>{turn.files.join('、')}</small>}<small>{turn.context}</small></div>
-        <div className="rea-agent-response"><div className="rea-agent-response-heading"><SquareTerminal size={14} /><strong>REA Agent</strong>{turn.state === 'running' && <LoaderCircle size={13} className="rea-agent-spinner" />}{turn.state === 'completed' && <Check size={14} />}</div>
+        <div className="rea-agent-response"><div className="rea-agent-response-heading"><SquareTerminal size={14} /><strong>REA Agent</strong>{turn.state === 'running' && <LoaderCircle size={13} className="rea-agent-spinner" />}{turn.state === 'awaiting_confirmation' && <ShieldQuestion size={14} className="rea-agent-awaiting-icon" />}{turn.state === 'completed' && <Check size={14} />}</div>
           <details className="rea-agent-activity" open={turn.state === 'running'}><summary>执行过程 · {turn.events.length} 项<ChevronDown size={12} /></summary><ol>{turn.events.map((event, index) => <li key={index}>{event}</li>)}</ol></details>
           {turn.state === 'running' && <p className="rea-agent-current" role="status">{turn.events.at(-1)}</p>}
+          {!!turn.confirmations?.length && <div className="rea-agent-confirm-history">{turn.confirmations.map((item, idx) => <div key={idx} className="rea-agent-confirm-record"><strong>{item.request.title}</strong><span>{item.response.decision === 'confirmed' ? `已确认：${item.response.selectedOptionLabel ?? item.response.selectedOptionId ?? '继续执行'}${item.response.input ? `（${item.response.input}）` : ''}` : `已取消${item.response.input ? `（${item.response.input}）` : ''}`}</span></div>)}</div>}
+          {turn.state === 'awaiting_confirmation' && turn.pendingConfirmation && <div className="rea-agent-confirm-card" role="status"><div><strong>{turn.pendingConfirmation.title}</strong><p>{turn.pendingConfirmation.message}</p></div><Button onClick={() => setConfirmDialogTurnId(turn.id)}>打开确认窗口</Button></div>}
           {turn.reply && <p className={turn.state === 'failed' ? 'rea-agent-error' : ''}>{turn.reply}</p>}
           {!!turn.changed?.length && <div className="rea-agent-changes"><span>本轮修改</span>{turn.changed.map(ref => <button key={`${ref.pageId}:${ref.designId}`} type="button" title="在画布中定位" onClick={() => canvas.focus(ref.designId)}>{ref.name}</button>)}</div>}
           {!!turn.outside?.length && <div className="rea-agent-outside"><span>范围外改动 {turn.outside.length} 处，已保留</span><div>{turn.outside.map(ref => <button key={`${ref.pageId}:${ref.designId}`} type="button" title="在画布中定位" onClick={() => canvas.focus(ref.designId)}>{ref.name}</button>)}</div><small>如需回到本轮之前，可用 ⌘/Ctrl+Z 撤销这一轮。</small></div>}
@@ -317,5 +451,6 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
     {settingsOpen && <div className="rs-overlay"><SettingsApp onClose={() => setSettingsOpen(false)} /></div>}
     {dialog === 'project' && <ProjectDialog project={project} initialPath={project?.path ?? ''} onSelect={next => { onProject(next); setDialog(null); }} onClose={() => setDialog(null)} />}
     {dialog === 'references' && <ReferenceProjectsDialog documents={documents} selected={references} limit={6 - attachments.length} onConfirm={items => { setReferences(items); setDialog(null); }} onClose={() => setDialog(null)} />}
+    {activeConfirmTurn?.pendingConfirmation && <AgentConfirmDialog request={activeConfirmTurn.pendingConfirmation} onRespond={response => void handleConfirmResponse(activeConfirmTurn, response)} onDismiss={() => setConfirmDialogTurnId(null)} />}
   </section>;
 }

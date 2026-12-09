@@ -1046,7 +1046,7 @@ dist/workbuddy/reaui-designer-1.2.0.zip    1003.6 KB  15 项
 
 - 问题：`v0.0.2` 的 GitHub Release 资产仍是 `ReaUI_0.1.0_*`。`tauri.conf.json` 的 `version` 只指向根 `package.json`，tag 仅用于触发 workflow，构建过程不读取 tag。
 - `scripts/app-version.mjs` 按 `REAUI_VERSION` → GitHub tag → HEAD 上的 `v*` tag → 根 `package.json` 的顺序解析版本，去掉 `v` 前缀并校验 semver。
-- `scripts/desktop-build.mjs` 以 `tauri build --config '{"version":"…"}'` 覆盖打包版本，并把 `REAUI_VERSION` 传给 `beforeBuildCommand`；`desktop:build*` 三个脚本与发布 workflow 均改走该脚本，`clean-dmg-mounts` 预处理保留。
+- `scripts/desktop-build.mjs` 以 `tauri build --config '{"version":"…"}'` 覆盖打包版本，并把 `REAUI_VERSION` 传给 `beforeBuildCommand`；`desktop:build` / `:mac` / `:win` 与发布 workflow 的 Windows 分支均改走该脚本，`clean-dmg-mounts` 预处理保留。`desktop:build:mac:signed` 走 `scripts/build-mac-signed.mjs`，同样用 `resolveAppVersion()` 计算版本，并给 `tauri build` 传 `--config`、给 Vite 传 `REAUI_VERSION`。
 - `apps/web/vite.config.ts` 的 `__REAUI_EDITOR_VERSION__` 优先读 `REAUI_VERSION`，让关于页与安装包一致。
 
 ## 自动检查

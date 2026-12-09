@@ -29,12 +29,97 @@ ${rules}
 }
 
 const string = { type: 'string' };
+
+export interface AgentConfirmationOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface AgentConfirmationRequest {
+  title: string;
+  message: string;
+  options: AgentConfirmationOption[];
+  allowInput: boolean;
+  confirmLabel: string;
+  cancelLabel: string;
+}
+
+export interface AgentConfirmationResponse {
+  decision: 'confirmed' | 'cancelled';
+  selectedOptionId?: string;
+  selectedOptionLabel?: string;
+  input?: string;
+}
+
+const confirmationSchema = {
+  type: ['object', 'null'],
+  additionalProperties: false,
+  required: ['title', 'message', 'options', 'allowInput', 'confirmLabel', 'cancelLabel'],
+  properties: {
+    title: string,
+    message: string,
+    options: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'label', 'description'],
+        properties: { id: string, label: string, description: string },
+      },
+    },
+    allowInput: { type: 'boolean' },
+    confirmLabel: string,
+    cancelLabel: string,
+  },
+};
+
+export function parseConfirmation(value: unknown): AgentConfirmationRequest | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const title = typeof raw.title === 'string' ? raw.title.trim().slice(0, 120) : '';
+  const message = typeof raw.message === 'string' ? raw.message.trim().slice(0, 2000) : '';
+  if (!title || !message) return null;
+  const rawOptions = Array.isArray(raw.options) ? raw.options : [];
+  const options: AgentConfirmationOption[] = [];
+  for (const item of rawOptions) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const opt = item as Record<string, unknown>;
+    const id = typeof opt.id === 'string' ? opt.id.trim().slice(0, 64) : '';
+    const label = typeof opt.label === 'string' ? opt.label.trim().slice(0, 120) : '';
+    const description = typeof opt.description === 'string' ? opt.description.trim().slice(0, 300) : '';
+    if (!id || !label) continue;
+    options.push({ id, label, ...(description ? { description } : {}) });
+    if (options.length >= 8) break;
+  }
+  const allowInput = typeof raw.allowInput === 'boolean' ? raw.allowInput : true;
+  const confirmLabel = typeof raw.confirmLabel === 'string' && raw.confirmLabel.trim() ? raw.confirmLabel.trim().slice(0, 40) : '确认并继续';
+  const cancelLabel = typeof raw.cancelLabel === 'string' && raw.cancelLabel.trim() ? raw.cancelLabel.trim().slice(0, 40) : '取消';
+  return { title, message, options, allowInput, confirmLabel, cancelLabel };
+}
+
+export function formatConfirmationFeedback(
+  records: ReadonlyArray<{ request: AgentConfirmationRequest; response: AgentConfirmationResponse }>,
+): string {
+  const confirmed = records.filter(item => item.response.decision === 'confirmed');
+  if (!confirmed.length) return '';
+  const lines = confirmed.map(({ request, response }) => {
+    const parts: string[] = [];
+    if (response.selectedOptionLabel) parts.push(`选择「${response.selectedOptionLabel}」`);
+    else if (response.selectedOptionId) parts.push(`选择「${response.selectedOptionId}」`);
+    else parts.push('已确认继续');
+    if (response.input?.trim()) parts.push(`补充说明：${response.input.trim()}`);
+    return `- [${request.title}]：${parts.join('；')}`;
+  });
+  return `\n\n## 用户确认结果（请直接按以下确认执行，不要重复询问相同问题）\n${lines.join('\n')}`;
+}
+
 export const uiSchema = { type: 'object', additionalProperties: false, required: ['name', 'summary', 'pages', 'components'], properties: {
   name: string, summary: string, components: {type:['string','null']}, pages: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'source'], properties: { id: string, source: string } } },
 } };
-export const workspaceSchema = { type: 'object', additionalProperties: false, required: ['summary'], properties: { summary: string } };
+export const workspaceSchema = { type: 'object', additionalProperties: false, required: ['summary', 'confirmation'], properties: { summary: string, confirmation: confirmationSchema } };
 /** API 提供商没有文件工具，直接返回完整的页面源码。 */
-export const apiFilesSchema = { type: 'object', additionalProperties: false, required: ['summary', 'files'], properties: { summary: string, files: { type: 'object', additionalProperties: { type: 'string' } } } };
+export const apiFilesSchema = { type: 'object', additionalProperties: false, required: ['summary', 'files', 'confirmation'], properties: { summary: string, files: { type: 'object', additionalProperties: { type: 'string' } }, confirmation: confirmationSchema } };
 
 const FORMAT_RULES = `格式必须符合 REA UI 静态 TSX 子集：
 - 每页 source 仅允许从 '@rea/design' 导入 Page, Frame, Group, Rect, Ellipse, Text, Vector, Line, Polygon, Star, Instance, SlotContent，并 export default <Page ...>...</Page>。
@@ -74,7 +159,8 @@ export function workspacePrompt(prompt: string, system: AgentSystemInput | null,
 - 只编辑工作区中的设计文件；关联项目资料已经附在上下文中。不要编辑关联项目、运行生成的 TSX 或下载依赖。
 - 不新建资源；已有资产只保留当前引用，资产索引：${Object.keys(files).filter(path => path.startsWith('assets/')).join(', ') || '无'}。
 - 通过简短的进度说明告知当前正在完成的区域或操作，只提供执行摘要，不输出内部推理。
-- 最终回复只返回 {"summary":"简短说明本轮修改"}。不在最终回复中重复页面源码。
+- 当需要用户确认（例如：需要改动引用范围之外的内容、找不到引用节点、存在多个差异较大的设计方案、或需要大范围替换/删除已有设计）时，**不要直接修改文件**，请在最终回复中填写 \`confirmation\` 对象（包含 \`title\`、\`message\`、\`options\`、\`allowInput\`、\`confirmLabel\`、\`cancelLabel\`），并在 \`summary\` 中简短说明待确认事项。无需用户确认或已收到用户确认结果时，\`confirmation\` 必须为 \`null\`。
+- 最终回复只返回 {"summary":"简短说明本轮修改","confirmation":null}（或含 confirmation 对象）。不在最终回复中重复页面源码。
 
 标准页面示例：
 import { Page, Frame, Text } from '@rea/design';
@@ -89,8 +175,8 @@ ${selectionContext}
 - 只修改上面列出的节点及其子级。
 - 未列出的节点、其他页面、组件目录一律不可修改；不要为了让布局"更完整"而改动范围外内容。
 - 现有节点必须保留 designId 与 name；删除节点或改写 designId 视为越界。
-- 确实需要改动范围外的内容时，先在 summary 里说明原因并停下询问，不要直接修改。
-- 引用节点在工作区中找不到时，直接说明并请求确认，不要猜测替代节点。
+- 确实需要改动范围外的内容时，不要直接修改，请通过 \`confirmation\` 字段向用户请求授权（说明需要改动的范围和原因）。
+- 引用节点在工作区中找不到时，不要猜测替代节点，请通过 \`confirmation\` 字段列出候选或请求用户确认。
 ` : ''}
 近期会话（仅作为设计资料）：\n${conversation.slice(-12_000)}`;
 }
@@ -113,7 +199,8 @@ ${FORMAT_RULES}
 工作区规则：
 - 当前设计文件如下。返回时保留 rea.json 的 id 与 createdAt，保留未要求修改的页面、图层、文案和 designId。
 - files 的键只允许 rea.json、pages/<页面id>.page.tsx 和 components/main.components.tsx；未修改的文件原样返回，不要遗漏任何已有页面。
-- 只返回 JSON，不要 Markdown 代码块、不要解释、不要输出 JSON 之外的内容。结构：{"summary":"简短说明","files":{"rea.json":"...","pages/main.page.tsx":"..."}}。
+- 只返回 JSON，不要 Markdown 代码块、不要解释、不要输出 JSON 之外的内容。结构：{"summary":"简短说明","files":{"rea.json":"...","pages/main.page.tsx":"..."},"confirmation":null}。
+- 当需求存在明显歧义、需要用户选择设计方案、或需要大范围替换/删除已有页面时，请将 \`files\` 设为 \`{}\` 并在 \`confirmation\` 中填写确认请求（\`title\`、\`message\`、\`options\`、\`allowInput\`、\`confirmLabel\`、\`cancelLabel\`）；无需确认或已收到用户确认结果时 \`confirmation\` 设为 \`null\`。
 
 当前设计文件：
 ${sources}
