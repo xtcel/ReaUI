@@ -12,6 +12,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveAppVersion } from './app-version.mjs';
 
 const repoRoot = resolve(fileURLToPath(new URL('../', import.meta.url)));
 
@@ -241,14 +242,13 @@ function resolveNotarizationConfig(env) {
   };
 }
 
-function readBundleMeta() {
-  const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
+function readBundleMeta(version) {
   const tauriConf = JSON.parse(
     readFileSync(join(repoRoot, 'src-tauri', 'tauri.conf.json'), 'utf8')
   );
   return {
     productName: tauriConf.productName || 'ReaUI',
-    version: pkg.version || '0.1.0',
+    version,
     bundleId: tauriConf.identifier,
   };
 }
@@ -302,7 +302,8 @@ function main() {
   const { checkOnly, skipNotarize } = parseArgs(process.argv.slice(2));
   const env = { ...process.env };
   const loadedLocalEnv = loadEnvFile(join(repoRoot, '.env.apple.local'), env);
-  const meta = readBundleMeta();
+  const { version, source } = resolveAppVersion({ root: repoRoot, env });
+  const meta = readBundleMeta(version);
   const keychainPath = env.APPLE_KEYCHAIN_PATH?.trim() || null;
 
   const identity = resolveDeveloperIdIdentity(env.APPLE_SIGNING_IDENTITY, keychainPath);
@@ -311,6 +312,7 @@ function main() {
   try {
     if (checkOnly) {
       console.log('macOS signing preflight OK');
+      console.log(`  Version:          ${meta.version} (${source})`);
       console.log(`  Bundle ID:        ${meta.bundleId}`);
       console.log(`  Target:           aarch64-apple-darwin`);
       console.log(`  Env file:         ${loadedLocalEnv ? '.env.apple.local loaded' : 'using process env'}`);
@@ -331,7 +333,7 @@ function main() {
 
     runStep(process.execPath, [join(repoRoot, 'scripts', 'clean-dmg-mounts.mjs')], env);
 
-    const buildEnv = { ...env, APPLE_SIGNING_IDENTITY: identity.name };
+    const buildEnv = { ...env, APPLE_SIGNING_IDENTITY: identity.name, REAUI_VERSION: meta.version };
     if (skipNotarize) {
       delete buildEnv.APPLE_API_KEY;
       delete buildEnv.APPLE_API_ISSUER;
@@ -350,10 +352,20 @@ function main() {
       delete buildEnv.APPLE_CERTIFICATE_PASSWORD;
     }
 
-    console.log(`Building and signing ${meta.productName} (${meta.bundleId}) with "${identity.name}"...`);
+    console.log(`Building and signing ${meta.productName} ${meta.version} (${meta.bundleId}) with "${identity.name}"...`);
     runStep(
       'pnpm',
-      ['exec', 'tauri', 'build', '--target', 'aarch64-apple-darwin', '--bundles', 'app,dmg'],
+      [
+        'exec',
+        'tauri',
+        'build',
+        '--target',
+        'aarch64-apple-darwin',
+        '--bundles',
+        'app,dmg',
+        '--config',
+        JSON.stringify({ version: meta.version }),
+      ],
       buildEnv
     );
 
