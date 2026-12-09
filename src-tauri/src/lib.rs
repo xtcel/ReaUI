@@ -8,6 +8,14 @@ use std::{
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
+mod folder_workspace;
+mod bridge;
+use bridge::{BridgeRpcResponse, BridgeState, BridgeStatus};
+use folder_workspace::{
+    canonicalize_folder_root, clean_stale_whitelisted_files, read_folder_document_inner,
+    save_folder_delta_inner, FolderDelta, FolderDocumentPayload, FolderSyncState, FolderWatcher,
+};
+
 #[tauri::command]
 async fn local_agent_request(
     state: tauri::State<'_, Arc<rea_local_agent::AgentService>>,
@@ -39,12 +47,56 @@ struct OpenedFile {
     error: Option<String>,
 }
 
-/// Remember which `.reaui` each document came from, so ⌘S can overwrite it without a dialog.
-/// Only paths produced by an OS open event or the native save dialog may ever be written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SourceKind {
+    Archive,
+    Folder,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct BoundSource {
+    kind: SourceKind,
+    path: PathBuf,
+}
+
+fn deserialize_bound_map<'de, D>(deserializer: D) -> Result<HashMap<String, BoundSource>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum CompatBound {
+        Typed(BoundSource),
+        Legacy(PathBuf),
+    }
+
+    let raw: HashMap<String, CompatBound> = serde::Deserialize::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .map(|(k, v)| {
+            let entry = match v {
+                CompatBound::Typed(b) => b,
+                CompatBound::Legacy(path) => BoundSource {
+                    kind: SourceKind::Archive,
+                    path,
+                },
+            };
+            (k, entry)
+        })
+        .collect())
+}
+
+/// Remember which `.reaui` or folder each document came from, so ⌘S / auto-sync can overwrite it
+/// without a dialog. Only paths produced by an OS open event or native dialog may ever be written.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct DocumentPaths {
-    bound: HashMap<String, PathBuf>,
+    #[serde(default, deserialize_with = "deserialize_bound_map")]
+    bound: HashMap<String, BoundSource>,
+    #[serde(default)]
     opened: HashSet<PathBuf>,
+    #[serde(default)]
+    opened_folders: HashSet<PathBuf>,
 }
 
 #[derive(Default)]
@@ -79,7 +131,23 @@ fn persist_path_state(app: &tauri::AppHandle, state: &DocumentPaths) {
 }
 
 fn authorized(state: &DocumentPaths, id: &str, path: &Path) -> bool {
-    state.bound.get(id).is_some_and(|bound| bound == path) || state.opened.contains(path)
+    state
+        .bound
+        .get(id)
+        .is_some_and(|bound| bound.kind == SourceKind::Archive && bound.path == path)
+        || state.opened.contains(path)
+}
+
+fn authorized_folder(state: &DocumentPaths, id: Option<&str>, path: &Path) -> bool {
+    if state.opened_folders.contains(path) {
+        return true;
+    }
+    id.is_some_and(|doc_id| {
+        state
+            .bound
+            .get(doc_id)
+            .is_some_and(|bound| bound.kind == SourceKind::Folder && bound.path == path)
+    })
 }
 
 /// The path ⌘S may overwrite without asking: only one this document opened or saved before, and only
@@ -96,6 +164,12 @@ fn remembered_target(
     }
     let candidate = PathBuf::from(path?);
     (candidate.is_file() && authorized(state, id, &candidate)).then_some(candidate)
+}
+
+fn remembered_folder_target(state: &DocumentPaths, id: &str, path: &str) -> Option<PathBuf> {
+    let candidate = PathBuf::from(path);
+    let canonical = std::fs::canonicalize(&candidate).ok()?;
+    (canonical.is_dir() && authorized_folder(state, Some(id), &canonical)).then_some(canonical)
 }
 
 /// Replace the target in one step so a failed write cannot leave a half-written document.
@@ -399,10 +473,178 @@ async fn write_and_bind(
     .map_err(|e| e.to_string())??;
     let store = app.state::<DocumentPathStore>();
     let mut known = store.0.lock().map_err(|e| e.to_string())?;
-    known.bound.insert(id, stored.clone());
+    known.bound.insert(
+        id,
+        BoundSource {
+            kind: SourceKind::Archive,
+            path: stored.clone(),
+        },
+    );
     known.opened.insert(stored.clone());
     persist_path_state(app, &known);
     Ok(stored)
+}
+
+fn bind_folder_path(app: &tauri::AppHandle, id: Option<&str>, canonical: &Path) -> Result<(), String> {
+    let store = app.state::<DocumentPathStore>();
+    let mut known = store.0.lock().map_err(|e| e.to_string())?;
+    let mut changed = known.opened_folders.insert(canonical.to_path_buf());
+    if let Some(doc_id) = id {
+        let next = BoundSource {
+            kind: SourceKind::Folder,
+            path: canonical.to_path_buf(),
+        };
+        if known.bound.get(doc_id) != Some(&next) {
+            known.bound.insert(doc_id.to_string(), next);
+            changed = true;
+        }
+    }
+    if changed {
+        persist_path_state(app, &known);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn pick_folder(
+    app: tauri::AppHandle,
+    sync_state: tauri::State<'_, Arc<FolderSyncState>>,
+    watcher: tauri::State<'_, FolderWatcher>,
+) -> Result<Option<FolderDocumentPayload>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("打开 REA UI 设计目录")
+        .blocking_pick_folder();
+    let Some(folder) = picked else {
+        return Ok(None);
+    };
+    let path = folder.into_path().map_err(|e| e.to_string())?;
+    let sync = sync_state.inner().clone();
+    let payload =
+        tauri::async_runtime::spawn_blocking(move || read_folder_document_inner(&path, &sync))
+            .await
+            .map_err(|e| e.to_string())??;
+    let canonical = PathBuf::from(&payload.path);
+    bind_folder_path(&app, None, &canonical)?;
+    watcher.watch(canonical);
+    Ok(Some(payload))
+}
+
+#[tauri::command]
+async fn read_folder_document(
+    app: tauri::AppHandle,
+    sync_state: tauri::State<'_, Arc<FolderSyncState>>,
+    path: String,
+    id: Option<String>,
+) -> Result<FolderDocumentPayload, String> {
+    let canonical = canonicalize_folder_root(Path::new(&path))?;
+    {
+        let store = app.state::<DocumentPathStore>();
+        let known = store.0.lock().map_err(|e| e.to_string())?;
+        if !authorized_folder(&known, id.as_deref(), &canonical) {
+            return Err("未授权访问该设计目录，请通过「打开文件夹…」重新选择。".into());
+        }
+    }
+    let sync = sync_state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || read_folder_document_inner(&canonical, &sync))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn save_folder_delta(
+    app: tauri::AppHandle,
+    sync_state: tauri::State<'_, Arc<FolderSyncState>>,
+    id: String,
+    path: String,
+    delta: FolderDelta,
+) -> Result<bool, String> {
+    let target = {
+        let store = app.state::<DocumentPathStore>();
+        let known = store.0.lock().map_err(|e| e.to_string())?;
+        remembered_folder_target(&known, &id, &path)
+    };
+    let Some(canonical) = target else {
+        return Ok(false);
+    };
+    let sync = sync_state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        save_folder_delta_inner(&canonical, &delta, &sync)?;
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn save_folder_as(
+    app: tauri::AppHandle,
+    sync_state: tauri::State<'_, Arc<FolderSyncState>>,
+    watcher: tauri::State<'_, FolderWatcher>,
+    id: String,
+    delta: FolderDelta,
+) -> Result<Option<String>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("另存为 REA UI 设计目录")
+        .blocking_pick_folder();
+    let Some(folder) = picked else {
+        return Ok(None);
+    };
+    let path = folder.into_path().map_err(|e| e.to_string())?;
+    let canonical = canonicalize_folder_root(&path)?;
+    let sync = sync_state.inner().clone();
+    let keep_paths: HashSet<String> = delta
+        .upsert_files
+        .iter()
+        .map(|f| f.path.clone())
+        .chain(delta.upsert_assets.iter().map(|a| a.path.clone()))
+        .collect();
+    let target = canonical.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        clean_stale_whitelisted_files(&target, &keep_paths, &sync)?;
+        save_folder_delta_inner(&target, &delta, &sync)?;
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    bind_folder_path(&app, Some(&id), &canonical)?;
+    watcher.watch(canonical.clone());
+    Ok(Some(canonical.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+async fn watch_folder(
+    app: tauri::AppHandle,
+    sync_state: tauri::State<'_, Arc<FolderSyncState>>,
+    watcher: tauri::State<'_, FolderWatcher>,
+    path: Option<String>,
+    id: Option<String>,
+) -> Result<bool, String> {
+    let Some(raw) = path else {
+        watcher.stop();
+        return Ok(true);
+    };
+    let Ok(canonical) = canonicalize_folder_root(Path::new(&raw)) else {
+        watcher.stop();
+        return Ok(false);
+    };
+    let allowed = {
+        let store = app.state::<DocumentPathStore>();
+        let known = store.0.lock().map_err(|e| e.to_string())?;
+        authorized_folder(&known, id.as_deref(), &canonical)
+    };
+    if !allowed {
+        watcher.stop();
+        return Ok(false);
+    }
+    sync_state.clear_snapshot(&canonical);
+    watcher.watch(canonical);
+    Ok(true)
 }
 
 /// Overwrite the document's own `.reaui`, or ask for a path on first save.
@@ -475,17 +717,51 @@ fn cancel_exit(state: tauri::State<'_, ExitGuard>) {
     state.pending.store(false, Ordering::SeqCst);
 }
 
+#[tauri::command]
+fn bridge_status(state: tauri::State<'_, BridgeState>) -> BridgeStatus {
+    state.status()
+}
+
+#[tauri::command]
+fn bridge_set_enabled(
+    state: tauri::State<'_, BridgeState>,
+    enabled: bool,
+) -> Result<BridgeStatus, String> {
+    state.set_enabled(enabled)
+}
+
+#[tauri::command]
+fn bridge_respond(
+    state: tauri::State<'_, BridgeState>,
+    id: String,
+    ok: bool,
+    result: Option<serde_json::Value>,
+    error: Option<String>,
+) -> bool {
+    state.respond(&id, BridgeRpcResponse { ok, result, error })
+}
+
 pub fn run() {
+    let sync_state = Arc::new(FolderSyncState::default());
+    let bridge_state = BridgeState::new(env!("CARGO_PKG_VERSION").to_string());
     tauri::Builder::default()
         .manage(PendingFiles::default())
         .manage(DocumentPathStore::default())
         .manage(ExitGuard::default())
+        .manage(sync_state.clone())
+        .manage(bridge_state)
         .manage(Arc::new(rea_local_agent::AgentService::default()))
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle();
             let state = load_path_state(handle);
             let store = app.state::<DocumentPathStore>();
             *store.0.lock().expect("document path store poisoned") = state;
+            app.manage(FolderWatcher::spawn(handle.clone(), sync_state));
+            let bridge = app.state::<BridgeState>();
+            bridge.attach_app(handle.clone());
+            if std::env::var("REAUI_BRIDGE_DISABLED").as_deref() != Ok("1") {
+                let _ = bridge.start();
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -493,8 +769,16 @@ pub fn run() {
             pick_document,
             save_document,
             save_document_in_place,
+            pick_folder,
+            read_folder_document,
+            save_folder_delta,
+            save_folder_as,
+            watch_folder,
             finish_exit,
             cancel_exit,
+            bridge_status,
+            bridge_set_enabled,
+            bridge_respond,
             pick_images,
             local_agent_request
         ])
@@ -544,6 +828,9 @@ pub fn run() {
                 }
                 api.prevent_exit();
                 let _ = window.emit("reaui-exit-requested", ());
+            }
+            tauri::RunEvent::Exit => {
+                app.state::<BridgeState>().stop();
             }
             _ => {}
         });
@@ -597,7 +884,13 @@ mod tests {
         ));
         state
             .bound
-            .insert("doc_b".into(), PathBuf::from("/tmp/saved.reaui"));
+            .insert(
+                "doc_b".into(),
+                BoundSource {
+                    kind: SourceKind::Archive,
+                    path: PathBuf::from("/tmp/saved.reaui"),
+                },
+            );
         assert!(authorized(&state, "doc_b", Path::new("/tmp/saved.reaui")));
         // A binding only authorizes its own document.
         assert!(!authorized(&state, "doc_c", Path::new("/tmp/saved.reaui")));
@@ -609,7 +902,13 @@ mod tests {
         std::fs::write(&path, [80, 75]).unwrap();
         let path_string = path.to_string_lossy().into_owned();
         let mut state = DocumentPaths::default();
-        state.bound.insert("doc_a".into(), path.clone());
+        state.bound.insert(
+            "doc_a".into(),
+            BoundSource {
+                kind: SourceKind::Archive,
+                path: path.clone(),
+            },
+        );
         assert_eq!(
             remembered_target(&state, "doc_a", Some(&path_string), false),
             Some(path.clone())
@@ -694,5 +993,21 @@ mod tests {
         assert_eq!(missing.name, "图.png");
         assert!(missing.bytes.is_none());
         assert!(missing.error.is_some());
+    }
+    #[test]
+    fn deserializes_legacy_string_bindings_as_archive() {
+        let legacy = r#"{
+            "bound": { "doc_1": "/tmp/legacy.reaui" },
+            "opened": ["/tmp/legacy.reaui"]
+        }"#;
+        let parsed: DocumentPaths = serde_json::from_str(legacy).unwrap();
+        assert_eq!(
+            parsed.bound.get("doc_1"),
+            Some(&BoundSource {
+                kind: SourceKind::Archive,
+                path: PathBuf::from("/tmp/legacy.reaui")
+            })
+        );
+        assert!(parsed.opened_folders.is_empty());
     }
 }

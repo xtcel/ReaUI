@@ -67,7 +67,7 @@
 
 `.reaui` 继续由现有 storage 层解包/封包。Agent 只接收 `rea.json`、`pages/*.page.tsx` 与可选 `components/main.components.tsx`，规则通过提示词与工作区 `AGENTS.md` 注入；图片字节仍由宿主保存，`agent/sessions.json` 属于文档元数据，不进入工作区。工作区最多 12 页，单文件 500KB，快照合计 2MB；目录和文件不接受符号链接或越界路径。前端用 `DocumentSession` 验证 AST 后原子提交，保留项目身份、资源与历史。关联项目代码只作为已读取的上下文，不设为 Agent 的可写工作目录。
 
-进度按文件保存同步，前端约每 800ms 查询；不把未闭合的逐 token TSX 放入画布。独立通用 MCP Server 和外部 unpack/pack CLI 留作后续扩展。
+进度按文件保存同步，前端约每 800ms 查询；不把未闭合的逐 token TSX 放入画布。生成通过静态校验并首次渲染到画布后，编辑器自动运行真实 DOM 布局自检（检测文本溢出、越界、兄弟重叠、低对比度与 0 尺寸塌缩）；若命中 `error` 级问题，自动触发最多 1 轮修复并合并入同一条撤销记录（可随时点击停止）。外部 Agent 可通过 `@xtcel/reaui-mcp` 自动发现 `~/.reaui/bridge.json` 与运行中的编辑器建立 Live Canvas 联动（支持节点查询、局部修补与画布截图）。
 
 ## 验证与复测
 

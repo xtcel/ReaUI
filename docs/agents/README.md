@@ -13,7 +13,7 @@ Everything below assumes Node.js 22.18+ and nothing else. No Rust toolchain, no 
 
 ## What the agent gets
 
-Eight tools: `reaui_init`, `reaui_write_page`, `reaui_validate`, `reaui_pack`, `reaui_unpack`, `reaui_preview`, `reaui_diff`, and `reaui_create_design` (the one-shot path: create, write every page, validate, pack).
+In addition to offline document tools (`reaui_init`, `reaui_write_page`, `reaui_read`, `reaui_validate`, `reaui_audit`, `reaui_pack`, `reaui_unpack`, `reaui_preview`, `reaui_diff`, `reaui_create_design`, `reaui_get_system`, `reaui_set_system`, `reaui_init_components`), local stdio sessions automatically discover a running REA UI desktop/dev editor (`~/.reaui/bridge.json`) to expose Live Canvas tools: `reaui_canvas_status`, `reaui_get_selection`, `reaui_query_nodes`, `reaui_get_node`, `reaui_patch_node`, `reaui_insert_subtree`, `reaui_replace_subtree`, `reaui_delete_node`, `reaui_move_node`, and atomic `reaui_batch_ops` (which also fall back smoothly to offline directories when `path` is passed).
 
 Plus one resource, `reaui://protocol`, which is the full design contract in Markdown — allowed primitives, static-prop rules, Tailwind conventions, and every error code. Agents that read it once stop producing invalid pages.
 

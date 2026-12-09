@@ -8,6 +8,17 @@ interface OpenedFile { name: string; path?: string | null; bytes: number[] | nul
 export interface PickedImages { files: File[]; errors: string[] }
 export interface PickedDocument { file: File; path: string | null }
 export type SavedDocument = { status: 'saved'; path: string } | { status: 'downloaded' } | { status: 'cancelled' };
+export interface FolderDocument {
+  name: string;
+  path: string;
+  files: Record<string, string>;
+  assets: { path: string; bytes: number[] }[];
+}
+export interface FolderDeltaPayload {
+  upsertFiles: { path: string; content: string }[];
+  upsertAssets: { path: string; bytes: number[] }[];
+  removePaths: string[];
+}
 
 /** Subscribe before draining so startup and subsequent Finder requests use one queue. */
 export async function listenForOpenedFiles(onFile: (file: File, path: string | null) => Promise<void>, onError: (message: string) => void, signal?: AbortSignal): Promise<() => void> {
@@ -158,6 +169,53 @@ export async function saveBoundDocument(blob: Blob, options: { id: string; path:
   const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
   const saved = await invoke<boolean>('save_document_in_place', { id: options.id, bytes, path: options.path });
   return saved ? 'saved' : 'unavailable';
+}
+
+/** Pick an unpacked REA UI folder on desktop and authorize it for live sync. */
+export async function pickFolder(): Promise<FolderDocument | null> {
+  if (!isDesktop()) return null;
+  return invoke<FolderDocument | null>('pick_folder');
+}
+
+/** Re-read an already-authorized design folder on desktop. */
+export async function readFolderDocument(path: string, id?: string): Promise<FolderDocument> {
+  if (!isDesktop()) throw new Error('浏览器版不支持读取本地设计目录。');
+  return invoke<FolderDocument>('read_folder_document', { path, id: id ?? null });
+}
+
+/** Incrementally and atomically persist changes back to an authorized folder workspace. */
+export async function saveFolderDelta(id: string, path: string, delta: FolderDeltaPayload): Promise<'saved' | 'unavailable'> {
+  if (!isDesktop()) return 'unavailable';
+  const saved = await invoke<boolean>('save_folder_delta', { id, path, delta });
+  return saved ? 'saved' : 'unavailable';
+}
+
+/** Pick a target directory and write the full document into it, switching the document's binding. */
+export async function saveFolderAs(id: string, delta: FolderDeltaPayload): Promise<SavedDocument> {
+  if (!isDesktop()) return { status: 'cancelled' };
+  const path = await invoke<string | null>('save_folder_as', { id, delta });
+  return path ? { status: 'saved', path } : { status: 'cancelled' };
+}
+
+/** Watch an authorized folder on desktop, or stop watching when `path` is null. */
+export async function watchFolder(path: string | null, id?: string): Promise<boolean> {
+  if (!isDesktop()) return false;
+  return invoke<boolean>('watch_folder', { path, id: id ?? null });
+}
+
+/** Subscribe to external disk change notifications for the active folder workspace. */
+export async function listenForFolderChanges(onChanged: (path: string) => Promise<void> | void, signal?: AbortSignal): Promise<() => void> {
+  if (!isDesktop()) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  let active = true;
+  const unlisten = await listen<{ path?: string }>('reaui-folder-changed', event => {
+    const changedPath = event.payload?.path;
+    if (active && changedPath) void onChanged(changedPath);
+  });
+  const stop = () => { active = false; unlisten(); signal?.removeEventListener('abort', stop); };
+  if (signal?.aborted) { stop(); return stop; }
+  signal?.addEventListener('abort', stop, { once: true });
+  return stop;
 }
 
 /**

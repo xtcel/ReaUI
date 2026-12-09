@@ -11,7 +11,9 @@ import { builtInSystems, defaultPreferences, isPreferences, isSystems, readStore
 import type { DesignSystem, Preferences, Section, View } from './data';
 import { ProjectPreview, SystemPreview } from './Previews';
 import { HomeComposer, ReferenceProjectsDialog } from './HomeComposer';
-import { listenForOpenedFiles, pickDocumentFile } from '../platform';
+import { isDesktop, listenForOpenedFiles, pickDocumentFile } from '../platform';
+import { startBridgeClient } from '../bridge/transport';
+import type { BridgeRpcContext } from '../bridge/executor';
 import { bindOpenShortcut } from '../session/openShortcut';
 import { SettingsApp } from '../settings/SettingsApp';
 import { openSettingsWindow } from '../settings/window';
@@ -45,6 +47,24 @@ export function HomeApp() {
   const latestModel = useRef(model);
   latestModel.current = model;
   const ready = !!model.current;
+  const bridgeContextRef = useRef<BridgeRpcContext>({
+    latest: () => latestModel.current.latest(),
+    transact: tx => latestModel.current.transact(tx),
+    selection: () => ({ pageId: latestModel.current.latest()?.manifest.pages[0]?.id ?? null, ids: [] }),
+    boundSource: () => latestModel.current.boundSource,
+    isBusy: () => false,
+    onExternalEdit: summary => {
+      latestModel.current.setNotice(`MCP 已更新画布（${summary.changedFiles.length} 个文件）· 可 ⌘Z 撤销`);
+    },
+  });
+  useEffect(() => {
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void startBridgeClient(() => bridgeContextRef.current).then(unlisten => {
+      if (disposed) unlisten(); else stop = unlisten;
+    }).catch(() => {});
+    return () => { disposed = true; stop?.(); };
+  }, []);
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
@@ -227,6 +247,16 @@ export function HomeApp() {
       } finally { opening.current = false; }
     });
   }
+  function openLocalFolder() {
+    if (busy || opening.current || !isDesktop()) return;
+    opening.current = true;
+    setMobileMenu(false);
+    void run(async () => {
+      try {
+        if (await model.openFolder()) setInEditor(true);
+      } finally { opening.current = false; }
+    });
+  }
   function showCreate(kind: 'project' | 'system') {
     if (kind === 'system') {
       setSystemScope('library');
@@ -316,7 +346,7 @@ export function HomeApp() {
       setNewSystem(false); setActiveSystem(null);
     } : undefined}
   />;
-  if (inEditor) return <EditorWorkspace model={model} onEditSystem={editProjectSystem} systemChoices={usableSystems} onHome={() => { setDesignRequest(null); setInEditor(false); navigate('home'); }} agent={canvas => <DesignAgentPanel model={model} canvas={canvas} initialRequest={designRequest && designRequest.documentId === model.current?.manifest.id ? designRequest.request : undefined} config={agentConfig} onEditSystem={editProjectSystem} systems={usableSystems} onSystem={id => {
+  if (inEditor) return <EditorWorkspace model={model} bridgeContextRef={bridgeContextRef} onEditSystem={editProjectSystem} systemChoices={usableSystems} onHome={() => { setDesignRequest(null); setInEditor(false); navigate('home'); }} agent={canvas => <DesignAgentPanel model={model} canvas={canvas} initialRequest={designRequest && designRequest.documentId === model.current?.manifest.id ? designRequest.request : undefined} config={agentConfig} onEditSystem={editProjectSystem} systems={usableSystems} onSystem={id => {
     try { const selected = systems.find(item => item.id === id); if (selected) model.transact({ label: '采用项目设计系统', ops: [{ type: 'system', source: serializeSystem(systemSnapshot(selected).pkg) }] }); }
     catch (error) { model.setNotice(String(error)); }
   }} project={project} onProject={next => { setProject(next); updatePreferences({ directory: next?.path ?? '' }); }} sendKey={preferences.sendKey} />} />;
@@ -349,7 +379,7 @@ export function HomeApp() {
     <a className="home-skip-link" href="#home-content">跳转到内容</a>
     <aside className="home-sidebar">{!mobileMenu && navContent}</aside>
     <dialog ref={mobileDialog} className="home-mobile-nav" aria-label="工作空间导航" onCancel={event => { event.preventDefault(); setMobileMenu(false); }} onClick={event => { if (event.target === event.currentTarget) setMobileMenu(false); }}><div className="home-mobile-nav-inner">{mobileMenu && navContent}</div></dialog>
-    <div className="home-main"><header className="home-topbar"><span className="home-mobile-menu"><IconControl label="打开导航" onClick={() => setMobileMenu(true)}><Menu size={20} /></IconControl></span><span className="home-breadcrumb">工作空间<ChevronRight size={13} /><strong>{activeNav.label}</strong></span><span className="home-local-indicator"><i />本地工作空间</span><button type="button" className="home-secondary-button home-open-file" disabled={busy} title="打开本地 .reaui 设计文件（⌘/Ctrl+O）" aria-label="打开本地 .reaui 设计文件" onClick={openLocalFile}><FolderOpen size={15} /><span>打开本地文件</span></button><IconControl label={theme.resolved === 'dark' ? '切换到浅色模式' : '切换到深色模式'} onClick={event => theme.toggle(event.currentTarget)}>{theme.resolved === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</IconControl></header>
+    <div className="home-main"><header className="home-topbar"><span className="home-mobile-menu"><IconControl label="打开导航" onClick={() => setMobileMenu(true)}><Menu size={20} /></IconControl></span><span className="home-breadcrumb">工作空间<ChevronRight size={13} /><strong>{activeNav.label}</strong></span><span className="home-local-indicator"><i />本地工作空间</span>{isDesktop() && <button type="button" className="home-secondary-button home-open-folder" disabled={busy} title="打开本地解包设计目录" aria-label="打开文件夹" onClick={openLocalFolder}><Folder size={15} /><span>打开文件夹…</span></button>}<button type="button" className="home-secondary-button home-open-file" disabled={busy} title="打开本地 .reaui 设计文件（⌘/Ctrl+O）" aria-label="打开本地 .reaui 设计文件" onClick={openLocalFile}><FolderOpen size={15} /><span>打开本地文件</span></button><IconControl label={theme.resolved === 'dark' ? '切换到浅色模式' : '切换到深色模式'} onClick={event => theme.toggle(event.currentTarget)}>{theme.resolved === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</IconControl></header>
       <main ref={content} id="home-content" className="home-content" tabIndex={-1}>
         {error && <div className="home-error" role="alert"><span>{error}</span><IconControl label="关闭错误提示" onClick={() => setError('')}><X size={16} /></IconControl></div>}
         {section === 'home' ? <div className="home-overview">
@@ -362,7 +392,7 @@ export function HomeApp() {
           <footer className="home-overview-footer"><span>每个好设计，都始于一个想法。</span><span>REA UI</span></footer>
         </div> : <section className="home-library">
           <div className="home-page-heading"><div><h1>{activeNav.label}</h1><p>{section === 'projects' ? '把灵感留在这里，随时回来继续。' : section === 'systems' ? '用一致的设计语言，让每一次创作更从容。' : '从一个好的起点，开始你的下一个设计。'}</p></div>{section !== 'templates' && <button type="button" className="home-primary-button" disabled={busy} onClick={() => showCreate(section === 'systems' ? 'system' : 'project')}><Plus size={16} />{section === 'systems' ? '新建设计系统' : '新建项目'}</button>}</div>
-          <div className="home-library-toolbar">{section==='systems'&&<button type="button" className="home-secondary-button" onClick={()=>void openComponentAssets()}>本地组件资源</button>}{section==='projects'&&<button type="button" className="home-secondary-button" disabled={busy} title="打开本地 .reaui 设计文件（⌘/Ctrl+O）" onClick={openLocalFile}><FolderOpen size={14} />打开本地文件</button>}<label className="home-search"><Search size={16} /><input aria-label={`搜索${activeNav.label}`} placeholder={section === 'projects' ? '搜索项目…' : section === 'systems' ? '搜索设计系统…' : '搜索模板…'} value={search} onChange={event => setSearch(event.currentTarget.value)} />{search && <button type="button" aria-label="清空搜索" onClick={() => setSearch('')}><X size={14} /></button>}</label><div className="home-toolbar-right">{section !== 'templates' && <><SelectControl label="排序方式" value={sort} onChange={setSort} icon={<SlidersHorizontal size={13} />}><option value="recent">{section === 'projects' ? '最近更新' : '默认排序'}</option><option value="name">名称排序</option></SelectControl><span className="home-control-divider" /><div className="home-view-switch" role="group" aria-label="显示方式"><IconControl label="网格视图" pressed={views[section] === 'grid'} onClick={() => changeView('grid')}><LayoutGrid size={16} /></IconControl><IconControl label="列表视图" pressed={views[section] === 'list'} onClick={() => changeView('list')}><List size={17} /></IconControl></div></>}</div></div>
+          <div className="home-library-toolbar">{section==='systems'&&<button type="button" className="home-secondary-button" onClick={()=>void openComponentAssets()}>本地组件资源</button>}{section==='projects'&&<>{isDesktop() && <button type="button" className="home-secondary-button" disabled={busy} title="打开本地解包设计目录" onClick={openLocalFolder}><Folder size={14} />打开文件夹…</button>}<button type="button" className="home-secondary-button" disabled={busy} title="打开本地 .reaui 设计文件（⌘/Ctrl+O）" onClick={openLocalFile}><FolderOpen size={14} />打开本地文件</button></>}<label className="home-search"><Search size={16} /><input aria-label={`搜索${activeNav.label}`} placeholder={section === 'projects' ? '搜索项目…' : section === 'systems' ? '搜索设计系统…' : '搜索模板…'} value={search} onChange={event => setSearch(event.currentTarget.value)} />{search && <button type="button" aria-label="清空搜索" onClick={() => setSearch('')}><X size={14} /></button>}</label><div className="home-toolbar-right">{section !== 'templates' && <><SelectControl label="排序方式" value={sort} onChange={setSort} icon={<SlidersHorizontal size={13} />}><option value="recent">{section === 'projects' ? '最近更新' : '默认排序'}</option><option value="name">名称排序</option></SelectControl><span className="home-control-divider" /><div className="home-view-switch" role="group" aria-label="显示方式"><IconControl label="网格视图" pressed={views[section] === 'grid'} onClick={() => changeView('grid')}><LayoutGrid size={16} /></IconControl><IconControl label="列表视图" pressed={views[section] === 'list'} onClick={() => changeView('list')}><List size={17} /></IconControl></div></>}</div></div>
           <div className="home-library-count">{section === 'projects' ? `${filteredDocuments.length} 个项目` : section === 'systems' ? `${filteredSystems.length} 个设计系统` : '示例模板 · 点击填入设计需求'}</div>
           {section === 'projects' ? loading ? <div className="home-loading" role="status"><LoaderCircle size={18} />正在读取本地项目…</div> : filteredDocuments.length ? projectCollection(filteredDocuments) : <EmptyState search={search} label="项目" onClear={() => setSearch('')} onCreate={() => showCreate('project')} />
             : section === 'systems' ? filteredSystems.length ? <div className={`home-collection is-${views.systems}`} aria-label="设计系统列表">{filteredSystems.map(system => <button type="button" key={system.id} className="home-project-card home-system-card" onClick={() => { setNewSystem(false); setActiveSystem(system); }}><SystemPreview system={system} /><div className="home-card-info"><span className="home-card-title">{system.name}{currentSystem.id === system.id && <span className="home-current-badge">新建默认</span>}</span><span className="home-card-description">{resolvedSystem(system).published ? system.description : `草稿 · ${system.description || '等待配置'}`}</span></div><ArrowUpRight className="home-card-arrow" size={16} /></button>)}</div> : <EmptyState search={search} label="设计系统" onClear={() => setSearch('')} onCreate={() => showCreate('system')} />

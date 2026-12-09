@@ -57,7 +57,7 @@ export async function startHttp(options: HttpOptions): Promise<RunningHttpServer
 
   async function createSession(): Promise<Session> {
     const root = await mkdtemp(path.join(tmpdir(), 'reaui-mcp-'));
-    const server = createReauiServer({ root });
+    const server = createReauiServer({ root, live: false });
     const holder: { session?: Session } = {};
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),

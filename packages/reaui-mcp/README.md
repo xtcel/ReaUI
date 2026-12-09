@@ -88,6 +88,18 @@ Remote sessions are **not persisted**: the workspace is a temp directory created
 | `reaui_get_system` | Read the complete project snapshot (or null); use it before editing existing projects |
 | `reaui_set_system` | Set a full system JSON package, or pass null to remove an unused system; validates all references before writing |
 | `reaui_diff` | Compare two design sources and report what changed |
+| `reaui_canvas_status` | Check if a local REA UI desktop/dev editor Bridge is connected and inspect the active document |
+| `reaui_get_selection` | Read the currently selected `designId`s and node summaries in the live editor |
+| `reaui_query_nodes` | Query nodes by `pageId`, `kind`, `name`, `className` token, `component`, or `parentId` (live or offline `path`) |
+| `reaui_get_node` | Read exact TSX source and ancestor breadcrumbs for a node by `designId` (live or offline `path`) |
+| `reaui_patch_node` | Patch attributes, text, `styles`, or Tailwind classes (preserving variants) on live canvas or offline directory |
+| `reaui_insert_subtree` | Insert a static TSX fragment into a container at an optional `index` |
+| `reaui_replace_subtree` | Replace a node subtree with static TSX |
+| `reaui_delete_node` | Delete a node (respecting locked descendants) |
+| `reaui_move_node` | Reparent or reorder a node |
+| `reaui_batch_ops` | Execute multiple node edits atomically as a single undoable transaction |
+
+In local stdio mode, the server auto-discovers `~/.reaui/bridge.json` (pass `--no-live` to disable) and connects to the running REA UI editor over authenticated `127.0.0.1` loopback HTTP. Remote `--http` sessions never read `~/.reaui/bridge.json`.
 
 All paths are relative to the workspace root; absolute paths and `..` escapes are rejected.
 
