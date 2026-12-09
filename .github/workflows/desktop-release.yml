@@ -56,12 +56,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Clean stale macOS disk images
-        if: runner.os == 'macOS'
-        run: node scripts/clean-dmg-mounts.mjs
-
       - name: Build desktop bundle
-        run: pnpm exec tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        env:
+          REAUI_VERSION: ${{ github.ref_name }}
+        run: node scripts/desktop-build.mjs --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
       - uses: actions/upload-artifact@v4
         with:

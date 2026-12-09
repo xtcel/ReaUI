@@ -1039,3 +1039,30 @@ dist/workbuddy/reaui-designer-1.2.0.zip    1003.6 KB  15 项
 
 - DMG 打包无法在本机沙箱内完成：`bundle_dmg.sh` 内 Finder AppleScript 报 `-10004 privilege violation`，且沙箱的 `grep` shim 会让 `find_mount_dir` 误报。需在本地终端执行 `pnpm desktop:build:mac`，并复核 DMG 窗口与卷图标。
 - 若覆盖安装到 `/Applications` 后 Dock / Finder 仍显示旧图标，属 LaunchServices 缓存，需 `killall Dock` 或重登录。
+
+# 桌面安装包版本跟随 Git tag（2026-12-09）
+
+## 实施范围
+
+- 问题：`v0.0.2` 的 GitHub Release 资产仍是 `ReaUI_0.1.0_*`。`tauri.conf.json` 的 `version` 只指向根 `package.json`，tag 仅用于触发 workflow，构建过程不读取 tag。
+- `scripts/app-version.mjs` 按 `REAUI_VERSION` → GitHub tag → HEAD 上的 `v*` tag → 根 `package.json` 的顺序解析版本，去掉 `v` 前缀并校验 semver。
+- `scripts/desktop-build.mjs` 以 `tauri build --config '{"version":"…"}'` 覆盖打包版本，并把 `REAUI_VERSION` 传给 `beforeBuildCommand`；`desktop:build*` 三个脚本与发布 workflow 均改走该脚本，`clean-dmg-mounts` 预处理保留。
+- `apps/web/vite.config.ts` 的 `__REAUI_EDITOR_VERSION__` 优先读 `REAUI_VERSION`，让关于页与安装包一致。
+
+## 自动检查
+
+| 检查 | 结果 |
+|---|---|
+| `node scripts/app-version.mjs` | `0.1.0 (package.json)`（HEAD 未打 tag） |
+| `GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.0.2 node scripts/app-version.mjs` | `0.0.2 (GitHub tag v0.0.2)` |
+| 临时打 `v9.9.8` 后运行 | `9.9.8 (git tag v9.9.8)`，验证后已删除 |
+| `REAUI_VERSION=foo` | 退出码 1，报「不是合法的 semver 版本」 |
+| `REAUI_VERSION=9.9.9 node scripts/desktop-build.mjs --dry-run …` | 输出 `--config {"version":"9.9.9"}` 与目标参数，不执行构建 |
+| `REAUI_VERSION=9.9.9 pnpm --filter @rea/web build` | 产物含 `9.9.9`；默认构建回退 `0.1.0` |
+| `tauri build --debug --bundles app --config '{"version":"9.9.9"}'` | `ReaUI.app/Contents/Info.plist` 的 `CFBundleShortVersionString` 与 `CFBundleVersion` 均为 `9.9.9` |
+| `pnpm typecheck` | 通过 |
+
+## 未覆盖
+
+- 完整 `pnpm build` 未能在沙箱内跑通：Vite 清空 `apps/web/dist`（293 个文件）触发批量删除保护；上表的 Tauri 验证用 `beforeBuildCommand: null` 跳过前端重建，只核对打包版本。
+- 真实 tag 触发的 macOS DMG 与 Windows NSIS/MSI 文件命名，需要在 CI 或本地终端跑完发版流程后复核。

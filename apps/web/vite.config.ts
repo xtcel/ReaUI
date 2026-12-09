@@ -15,6 +15,12 @@ function packageVersion(file: string): string {
   return pkg.version;
 }
 
+/**
+ * 桌面版由 scripts/desktop-build.mjs 把 tag 版本写入 REAUI_VERSION，保证安装包与关于页一致；
+ * 网页构建和未打 tag 的本地构建回退 package.json。
+ */
+const appVersion = process.env.REAUI_VERSION?.trim() || packageVersion('package.json');
+
 const FONT_FAMILY_ALIASES: readonly [RegExp, string][] = [
   [/font-family:\s*['"]?Inter Variable['"]?(?=\s*[;}])/g, "font-family:'Inter'"],
   [/font-family:\s*['"]?Plus Jakarta Sans Variable['"]?(?=\s*[;}])/g, "font-family:'Plus Jakarta Sans'"],
@@ -60,7 +66,7 @@ export default defineConfig({
   // 部署到子路径（如 GitHub Pages 项目站点）时用 REA_BASE=/<repo>/ 覆盖。
   base: process.env.REA_BASE ?? '/',
   define: {
-    __REAUI_EDITOR_VERSION__: JSON.stringify(packageVersion('package.json')),
+    __REAUI_EDITOR_VERSION__: JSON.stringify(appVersion),
     __REAUI_CLI_VERSION__: JSON.stringify(packageVersion('packages/reaui-cli/package.json')),
   },
   plugins: [builtinFontsCssPlugin(), react(), tailwindcss(), localAgentPlugin()],

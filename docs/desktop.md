@@ -19,12 +19,14 @@ pnpm desktop:build:mac  # 指定 aarch64-apple-darwin，输出 app、dmg
 pnpm desktop:build      # 使用当前主机架构；macOS 配置同样输出 app、dmg
 ```
 
-本次已成功生成：
+打包产物：
 
 | 产物 | 路径 |
 |---|---|
 | 应用 | `target/aarch64-apple-darwin/release/bundle/macos/ReaUI.app` |
-| 安装镜像 | `target/aarch64-apple-darwin/release/bundle/dmg/ReaUI_0.1.0_aarch64.dmg` |
+| 安装镜像 | `target/aarch64-apple-darwin/release/bundle/dmg/ReaUI_<版本>_aarch64.dmg` |
+
+桌面安装包版本以 git tag 为准：`v0.2.0` 打出 `0.2.0`，不需要每次改 `package.json`。`pnpm desktop:build*` 先按 `REAUI_VERSION` 环境变量 → GitHub tag → HEAD 上的 `v*` tag → 根 `package.json` 的顺序解析版本（见 `scripts/app-version.mjs`），去掉 `v` 前缀后通过 `tauri build --config '{"version":"…"}'` 覆盖打包配置，并注入 `REAUI_VERSION` 让关于页显示同一版本。未打 tag 的本地构建回退 `package.json` 的 `version`；GitHub Actions 在 tag 推送时把 tag 名传给 `REAUI_VERSION`。
 
 macOS 的应用与 DMG 卷图标只取自 `src-tauri/icons/icon.icns`（源图 `designs/reaui-desktop-logo/png/reaui-app-icon-1024.png`）。换图标必须重新打包，`tauri build` 会把该文件原样复制到 `ReaUI.app/Contents/Resources/icon.icns`。
 
