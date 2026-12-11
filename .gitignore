@@ -1,8 +1,32 @@
+# ---------- Dependencies ----------
 node_modules/
+.pnpm-store/
+
+# ---------- Build output ----------
 dist/
-coverage/
-.DS_Store
+dist-pages/
+target/
+src-tauri/gen/schemas/
+packages/geometry/generated/
 *.tsbuildinfo
+
+# ---------- Test & coverage ----------
+coverage/
+test-results/
+playwright-report/
+blob-report/
+
+# ---------- Tool caches & logs ----------
+.astro/
+.turbo/
+.cache/
+.vite/
+.eslintcache
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# ---------- Environment & secrets ----------
 .env
 .env.*
 !.env.example
@@ -11,13 +35,20 @@ coverage/
 *.p12
 *.cer
 *.mobileprovision
-.impeccable/
-.pnpm-store/
-test-results/
-target/
-src-tauri/gen/schemas/
-packages/geometry/generated/
+
+# ---------- OS / editor ----------
+.DS_Store
+._*
+Thumbs.db
+.idea/
+.vscode/
+
+# ---------- Local scratch ----------
 .workbuddy/
+.impeccable/
 .tmp-probe/
+.tmp/
+tmp/
 generated_images/
 reaui-logo-concepts/
+*.local
