@@ -10,6 +10,7 @@ import { value } from '../args';
 import type { Args } from '../args';
 import { loadDocument, openSession } from '../document';
 import { artboardsOf } from '../preview/artboards';
+import { resolveBuiltinFontsCss } from '../preview/fonts';
 import { previewHtml } from '../preview/html';
 import type { PreviewPage, RenderedBoard } from '../preview/html';
 
@@ -38,6 +39,8 @@ export async function runPreview(args: Args): Promise<number> {
     const font = fontAssetFromPath(path);
     return font ? [fontFaceCss(font, url)] : [];
   }).join('\n');
+  const builtinFontCss = await resolveBuiltinFontsCss(session, css, 'data');
+  const allFontCss = [builtinFontCss, fontCss].filter(Boolean).join('\n');
   const pages: PreviewPage[] = [];
   for (const entry of session.manifest.pages) {
     const parsed = session.pages.get(entry.id);
@@ -53,7 +56,7 @@ export async function runPreview(args: Args): Promise<number> {
     pages.push({ id: entry.id, name: parsed.page.name, boards });
   }
   await mkdir(path.dirname(output), { recursive: true });
-  await writeFile(output, previewHtml(session.manifest.name, pages, `${fontCss}\n${assetCss}`, new Date().toISOString(), session.system ? cssVariables(session.system.tokens, ':root') : ''), 'utf8');
+  await writeFile(output, previewHtml(session.manifest.name, pages, `${allFontCss}\n${assetCss}`, new Date().toISOString(), session.system ? cssVariables(session.system.tokens, ':root') : ''), 'utf8');
   console.log(`已生成预览：${path.relative(process.cwd(), output) || output}`);
   console.log(`  文档：${session.manifest.name}，页面：${pages.length}，画板：${pages.reduce((sum, page) => sum + page.boards.length, 0)}`);
   console.log(`  样式：${(css.length / 1024).toFixed(1)} KB${diagnostics.length ? `，${diagnostics.length} 个类未生成 CSS` : ''}`);

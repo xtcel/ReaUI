@@ -77,9 +77,9 @@ IndexedDB 数据库 `rea-ui` 版本 1：`documents` 存整条清单与文本文�
 
 首次启动优先恢复最近文档；数据库为空时尝试迁移旧 localStorage，失败使用内置示例。旧数据不会删除。
 
-桌面版把「系统打开过的 .reaui」记为文档的来源文件：网页层在 `meta` 的 `document-files` 里存 `文档 id → 路径`，原生侧用应用数据目录的 `document-paths.json` 记同一份绑定与「已打开路径」集合。`⌘S` 排空待存内容后导出整份文档并**原子覆盖**来源文件——先写同目录临时文件、`fsync`、再 `rename`，中途失败保留原文件。`⇧⌘S` 与主菜单「另存为 .reaui…」总是走系统保存对话框，并把后续 `⌘S` 指向新路径。没有来源文件的文档（新建、手动导入、AI 生成）首次 `⌘S` 同样走对话框；浏览器版没有路径，退化为下载。原生 `save_document` 只写「系统打开事件给出的路径」或「原生保存对话框刚选中的路径」，网页层传来的其它路径一律忽略，写回范围不因新增保存入口而扩大。
+桌面版把「系统打开过的 .reaui」或「目录工作区（Folder Workspace）」记为文档的来源：网页层在 `meta` 的 `document-files` 里存 `文档 id → { kind: 'archive' | 'folder', path }`（兼容旧字符串路径视为 `archive`），原生侧用应用数据目录的 `document-paths.json` 记同一份绑定与已授权路径集合。`⌘S` 排空待存内容后写回来源文件或目录——文件写回走同目录临时文件、`fsync`、再 `rename` 的原子替换；目录工作区仅对发生变更或新增的白名单路径（`rea.json`、`pages/*.page.tsx`、`components/main.components.tsx`、`design/system.json`、`agent/*.json`、`editor/guides.json`、`assets/*`）做增量原子替换并清理已删除页面与资源，拒绝符号链接、路径穿越及 `.git/` 等非白名单路径。桌面端对活跃目录开启 250ms 防抖监听（`notify`）并结合快照摘要过滤编辑器自身写入；外部修改通过 `DocumentSession` 静态校验且无本地未落盘冲突时热更新画布（记入可 `⌘Z` 撤销的边界），非法中间文件或未落盘冲突时保留画布并显示非阻塞状态条。`⇧⌘S` 与主菜单「另存为 .reaui…」总是走系统保存对话框，主菜单还支持「打开文件夹…」与「另存为文件夹…」（浏览器版隐藏目录工作区入口）。
 
-浏览器编辑不自动回写仓库文件；桌面版写回的是用户自己打开的 `.reaui`，不触碰仓库工作区。
+浏览器编辑不自动回写仓库文件；桌面版只读写用户显式打开或保存的 `.reaui` 与授权目录，不触碰非白名单文件。
 
 ## 阶段边界
 
@@ -167,7 +167,9 @@ Rust 几何 ABI 导出 `alloc / dealloc / snap_rects / distribute_marks`。长�
 
 ## 外部 Agent 与 reaui CLI
 
-外部 Agent（WorkBuddy、Codex 等）通过 `reaui` 在不打开编辑器的情况下产出可编辑设计稿。`packages/reaui-cli` 只做文件 I/O、命令编排与错误整形：校验调用 `new DocumentSession(files)`，打包调用 `storage/reaui.ts` 的 `exportReaui()`，解包前的 ZIP 安全校验复用同一套 `inspectZip` / CRC / 路径检查（`readReaui()` 保留原文档 id，不做改名）。因此 CLI 与编辑器的接受标准天然一致，不存在第二份规则。
+外部 Agent（WorkBuddy、Codex、Claude Code、Cursor 等）可通过 `reaui` CLI 与 `@xtcel/reaui-mcp` 在离线或实时画布模式下创建、查询、局部修改并校验设计稿。`packages/reaui-cli` 与编辑器共用同一套 `@rea/document` 解析校验、`@rea/storage` ZIP 封解包以及 `@rea/renderer-dom` 的 `dom-layout-audit` 诊断逻辑。
+
+当桌面端或本地开发版开启 Live Canvas Bridge 时，会在本机 `127.0.0.1` 监听并以 `0600` 权限写入 `~/.reaui/bridge.json`，`@xtcel/reaui-mcp`（stdio 模式）自动发现连接后可直接读取当前画布选区、执行单步可撤销的节点操作与实时画布截图（Streamable HTTP 远程模式禁止读取本地发现文件）。离线场景下 `reaui preview` 与 `reaui screenshot` 会按需解析内置离线字体，`reaui screenshot` 通过探测本机 Chrome / Chromium / Edge 或 Playwright 缓存走原生 CDP 渲染出图并执行布局诊断，缺浏览器时返回结构化 `BROWSER_NOT_FOUND`。
 
 CLI 源码是 TS/TSX 且使用无扩展名导入，Node 无法直接加载。`bin/reaui.mjs` 用 Vite 的 `createServer({ server: { middlewareMode: true } })` + `ssrLoadModule()` 加载 `src/cli.ts`，复用项目已有的转译与 `?raw` 能力，不新增构建步骤；`ssr.noExternal` 必须包含 `@rea/`，否则 workspace 包会被外部化并交给 Node 解析。
 

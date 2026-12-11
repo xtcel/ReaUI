@@ -6,11 +6,11 @@ export const SERVER_NAME = 'reaui';
 export const INSTRUCTIONS = `REA UI turns a request into an editable .reaui design document.
 
 Typical flow:
-1. reaui_init creates the document directory (or skip it and call reaui_create_design for one-shot generation).
-   Both accept an optional complete system JSON package; it is embedded before token-aware pages are written.
-2. reaui_write_page writes full page TSX and validates immediately, returning structured errors.
-3. Fix errors; run reaui_audit for editability suggestions; then reaui_pack into a single .reaui file.
-4. reaui_preview renders a self-contained HTML file you can hand to a human.
+1. Live Canvas (when REA UI desktop or local dev editor is running): call reaui_canvas_status / reaui_get_selection / reaui_query_nodes / reaui_get_node, then iterate locally with reaui_patch_node, reaui_insert_subtree, reaui_replace_subtree, reaui_delete_node, reaui_move_node, or atomic reaui_batch_ops (each edit enters the editor undo stack).
+2. Offline / batch generation: reaui_init creates the document directory (or skip it and call reaui_create_design for one-shot generation). Both accept an optional complete system JSON package; pass path to target a directory or .reaui offline.
+3. reaui_write_page writes full page TSX and validates immediately, returning structured errors.
+4. Fix errors; run reaui_audit for editability suggestions; then reaui_pack into a single .reaui file.
+5. reaui_preview renders a self-contained HTML file you can hand to a human.
 
 Page rules (validation enforces them):
 - Only use primitives exported by @rea/design: Page, Frame, Group, Rect, Ellipse, Text, Vector, Line, Polygon, Star, Instance, SlotContent; define reusable Components/Component/Slot in the component catalog.

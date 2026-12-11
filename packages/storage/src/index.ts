@@ -9,3 +9,4 @@ export * from './systemDrafts';
 export * from './migration';
 export * from './defaultDocument';
 export * from './bootstrap';
+export * from './folder';

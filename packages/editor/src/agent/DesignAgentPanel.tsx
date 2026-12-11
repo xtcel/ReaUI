@@ -16,6 +16,7 @@ import type { DesignSystem } from './designSystem';
 import { pinnedAgentSystem } from './designSystem';
 import { agentCandidateFiles } from '../session/agent';
 import { apiFilesSchema, apiWorkspacePrompt, attachmentContext, designSources, formatConfirmationFeedback, parseConfirmation, workspacePrompt, workspaceSchema } from './generation';
+import { decideLayoutRepair, summarizeRemainingLayoutIssues } from './layoutRepair';
 import type { AgentConfirmationResponse } from './generation';
 import { AgentConfirmDialog } from './AgentConfirmDialog';
 import { useAgentTask } from './useAgentTask';
@@ -216,11 +217,13 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
     if (current.manifest.id !== documentId) throw new Error('项目已切换，请重新发送需求。');
     const systemInput = current.system ? pinnedAgentSystem(current.system) : null;
     let sources = designSources(current.files), expectedRev = current.rev, feedback = '';
+    let validationRetried = false;
+    let layoutFixAttempted = false;
     const confirmationFeedback = formatConfirmationFeedback(
       confirmations.map(item => ({ request: item.request, response: item.response })),
     );
     const apiMode = !!config.provider;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       let validationError = '', lastPreview = '', receivedPreview = false;
       const promptBody = `${text}${confirmationFeedback}${feedback}`;
       const agentPrompt = apiMode
@@ -270,12 +273,33 @@ export function DesignAgentPanel(props: DesignAgentPanelProps) {
       if (!receivedPreview && !validationError) validationError = apiMode ? '模型没有返回可用的设计文件。' : 'Agent 没有返回设计文件。请直接编辑工作区中的页面。';
       if (!validationError && expectedRev === current.rev && current.pages.values().next().value!.page.nodes.size === 1) validationError = apiMode ? '模型没有返回页面内容，请补充更具体的需求。' : 'Agent 没有创建页面内容，请直接写入有效的设计文件。';
       if (validationError) {
-        if (attempt === 1) throw new Error(`设计校验失败：${validationError}。已保留最后一次有效设计，请调整需求后重试。`);
+        if (validationRetried) throw new Error(`设计校验失败：${validationError}。已保留最后一次有效设计，请调整需求后重试。`);
+        validationRetried = true;
         addEvent('设计未通过静态校验，正在自动修复（1/1）…');
         feedback = `\n\n上一轮未通过校验：${validationError}。请在当前有效设计基础上修复并完成原需求。上一轮文件（仅供修复参考）：${lastPreview.slice(0, 70_000)}`;
         continue;
       }
-      const summary = result && typeof result === 'object' && 'summary' in result && typeof result.summary === 'string' ? result.summary.slice(0, 4000) : '设计已更新，可以在右侧画布继续编辑。';
+      let remainingLayoutNote = '';
+      if (canvas.auditLayout) {
+        if (cancelled.current || !alive.current) throw new Error('已停止生成。');
+        addEvent('正在进行画布真实 DOM 布局自检…');
+        const layoutIssues = await canvas.auditLayout();
+        const decision = decideLayoutRepair(layoutIssues, layoutFixAttempted);
+        if (decision.shouldRepair) {
+          layoutFixAttempted = true;
+          addEvent(`检出 ${decision.errors.length} 处布局问题，正在自动修复（1/1）…`);
+          feedback = decision.feedback;
+          continue;
+        }
+        if (layoutFixAttempted && decision.errors.length) {
+          remainingLayoutNote = summarizeRemainingLayoutIssues(decision.errors);
+          addEvent(`已完成单轮布局修复，仍有 ${decision.errors.length} 处布局提示`);
+        } else {
+          addEvent('画布 DOM 布局自检通过');
+        }
+      }
+      const baseSummary = result && typeof result === 'object' && 'summary' in result && typeof result.summary === 'string' ? result.summary.slice(0, 4000) : '设计已更新，可以在右侧画布继续编辑。';
+      const summary = `${baseSummary}${remainingLayoutNote}`.slice(0, 4000);
       addEvent('设计已完成，修改已同步到画布');
       pendingContext.current.delete(id);
       update(id, { state: 'completed', reply: summary, pendingConfirmation: undefined, changed: [...changedRefs.values()], outside: [...outsideRefs.values()] });

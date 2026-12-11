@@ -4,7 +4,7 @@ vi.mock('@tauri-apps/api/core', () => ({ isTauri: mocks.isTauri, invoke: mocks.i
 vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: mocks.save }));
 vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: mocks.writeFile }));
-import { listenForExitRequests, listenForOpenedFiles, pickDocumentFile, saveBoundDocument, saveDocument, saveFile } from './platform';
+import { listenForExitRequests, listenForFolderChanges, listenForOpenedFiles, pickDocumentFile, pickFolder, readFolderDocument, saveBoundDocument, saveDocument, saveFile, saveFolderAs, saveFolderDelta, watchFolder } from './platform';
 
 describe('desktop file export', () => {
   beforeEach(() => { vi.clearAllMocks(); mocks.isTauri.mockReturnValue(true); });
@@ -167,5 +167,50 @@ describe('in-place auto-save, desktop document picker and quit flush', () => {
     expect(onError.mock.calls[0][0]).toContain('disk full');
     stop();
     expect(unlisten).toHaveBeenCalledOnce();
+  });
+});
+
+describe('folder workspace platform adapters', () => {
+  beforeEach(() => { vi.resetAllMocks(); mocks.isTauri.mockReturnValue(true); });
+
+  it('picks, reads, watches, and incrementally saves folder documents on desktop', async () => {
+    const folderPayload = { name: 'app-design', path: '/Users/dev/app-design', files: { 'rea.json': '{}' }, assets: [] };
+    mocks.invoke.mockResolvedValueOnce(folderPayload);
+    await expect(pickFolder()).resolves.toEqual(folderPayload);
+    expect(mocks.invoke).toHaveBeenCalledWith('pick_folder');
+
+    mocks.invoke.mockResolvedValueOnce(folderPayload);
+    await expect(readFolderDocument('/Users/dev/app-design', 'doc_1')).resolves.toEqual(folderPayload);
+    expect(mocks.invoke).toHaveBeenCalledWith('read_folder_document', { path: '/Users/dev/app-design', id: 'doc_1' });
+
+    const delta = { upsertFiles: [{ path: 'pages/main.page.tsx', content: 'next' }], upsertAssets: [], removePaths: [] };
+    mocks.invoke.mockResolvedValueOnce(true);
+    await expect(saveFolderDelta('doc_1', '/Users/dev/app-design', delta)).resolves.toBe('saved');
+    expect(mocks.invoke).toHaveBeenCalledWith('save_folder_delta', { id: 'doc_1', path: '/Users/dev/app-design', delta });
+
+    mocks.invoke.mockResolvedValueOnce('/Users/dev/exported-folder');
+    await expect(saveFolderAs('doc_1', delta)).resolves.toEqual({ status: 'saved', path: '/Users/dev/exported-folder' });
+
+    mocks.invoke.mockResolvedValueOnce(true);
+    await expect(watchFolder('/Users/dev/app-design', 'doc_1')).resolves.toBe(true);
+  });
+
+  it('forwards external folder change events and gracefully degrades in browser', async () => {
+    let cb: ((event: { payload: { path?: string } }) => void) | undefined;
+    const unlisten = vi.fn();
+    mocks.listen.mockImplementation(async (_name, handler) => { cb = handler; return unlisten; });
+    const onChanged = vi.fn();
+    const stop = await listenForFolderChanges(onChanged);
+    cb!({ payload: { path: '/Users/dev/app-design' } });
+    expect(onChanged).toHaveBeenCalledWith('/Users/dev/app-design');
+    stop();
+    expect(unlisten).toHaveBeenCalledOnce();
+
+    mocks.isTauri.mockReturnValue(false);
+    await expect(pickFolder()).resolves.toBeNull();
+    await expect(readFolderDocument('/tmp/x')).rejects.toThrow('浏览器版不支持');
+    await expect(saveFolderDelta('doc_1', '/tmp/x', { upsertFiles: [], upsertAssets: [], removePaths: [] })).resolves.toBe('unavailable');
+    await expect(saveFolderAs('doc_1', { upsertFiles: [], upsertAssets: [], removePaths: [] })).resolves.toEqual({ status: 'cancelled' });
+    await expect(watchFolder('/tmp/x')).resolves.toBe(false);
   });
 });

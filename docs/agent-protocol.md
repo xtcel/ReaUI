@@ -193,7 +193,7 @@ $REAUI pack ./design --out ./design.reaui   # 有设计系统 warning 时需要�
 - 一个业务图标对应独立容器、语义名称（如“搜索图标”）和局部 viewBox（如 `0 0 24 24`）。图标内多个轮廓可属于同一 Vector；禁止按颜色跨图标合并路径，禁止跨业务记录合并多行 Text。Rect/Frame/Line 能表达的内容优先用原语。
 - 优先结构化 `path`：`anchors/closed` 为首轮廓，`contours` 为后续轮廓数组，每项也有 `anchors/closed`，锚点 id 全路径唯一。新编辑器支持 A/a 转贝塞尔（转换误差界默认 0.01 SVG 用户单位）和多轮廓锚点编辑。孔洞保留整体 `[fill-rule:evenodd]`，或保留 nonzero 的轮廓方向，不拆成填实形状。
 - 80 图层仅为软预算。复杂还原优先保留语义层级、独立编辑与完整内容，不通过合并业务对象来压缩节点。使用内置离线字体或文档已有字体，遇商业/系统私有字体时按视觉气质选用最接近的内置替身（如 `SF Pro` / `PingFang SC` → `font-sans`，`Circular` / `Poppins` → `Plus Jakarta Sans`），不下载远程字体。
-- `validate` 只证明格式/契约有效。交付前另运行 `reaui audit <dir> --json` 与最终 `.reaui` 审计；按 path/node/hint 修复，人工判断疑似重复和合并提示，披露保留的建议。不得将零格式错误称为视觉验收或可编辑性证明。
+- `validate` 只证明格式/契约有效。交付前另运行 `reaui audit <dir> --json` 与最终 `.reaui` 审计；在有浏览器渲染环境或连接 Live Canvas 时，可进一步使用 `reaui screenshot --diagnose` / `reaui_screenshot(diagnose: true)` 执行真实 DOM 布局诊断（`LAYOUT_TEXT_OVERFLOW`、`LAYOUT_OUT_OF_BOUNDS`、`LAYOUT_SIBLING_OVERLAP`、`LAYOUT_CONTRAST_LOW`、`LAYOUT_ZERO_SIZE`），无本地浏览器时返回 `BROWSER_NOT_FOUND`。不得将零格式错误称为视觉验收或可编辑性证明。
 - 新的复合 `path.contours` 需要包含本次改动的编辑器。旧编辑器兼容输出可保留独立 Vector 的原始 d，但必须说明无法在旧编辑器逐点编辑；不得承诺全面可编辑。
 
 ### 组件工作流

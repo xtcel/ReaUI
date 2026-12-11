@@ -8,6 +8,8 @@ import { ProjectDialog } from '../agent/ProjectDialog';
 import { defaultPreferences, isPreferences, readStored, writeStored } from '../home/data';
 import type { Preferences } from '../home/data';
 import { isDesktop } from '../platform';
+import { getBridgeStatus, mcpConfigSnippet, setBridgeEnabled } from '../bridge/transport';
+import type { BridgeStatusInfo } from '../bridge/transport';
 import { useTheme } from '../session/theme';
 import type { ThemePreference } from '../session/theme';
 import { CLI_VERSION, EDITOR_VERSION, emptyVersions, loadDocumentVersions } from './about';
@@ -69,6 +71,12 @@ export function SettingsApp({ onClose }: { onClose?: () => void }) {
   const [directory, setDirectory] = useState(false);
   const [storage] = useState(() => new StorageService());
   const [versions, setVersions] = useState<DocumentVersions>(emptyVersions);
+  const [bridgeStatus, setBridgeStatus] = useState<BridgeStatusInfo | null>(null);
+  const [mcpCopied, setMcpCopied] = useState(false);
+
+  useEffect(() => {
+    void getBridgeStatus().then(setBridgeStatus).catch(() => {});
+  }, []);
 
   useEffect(() => { document.title = '设置 · REA UI'; }, []);
   useEffect(() => {
@@ -235,6 +243,42 @@ export function SettingsApp({ onClose }: { onClose?: () => void }) {
           <section className="rs-section" aria-label="关联项目">
             <h2>关联项目代码</h2>
             <div className="rs-group"><div className="rs-field-row"><div><strong>{preferences.directory || '尚未关联本地项目'}</strong></div><button type="button" className="rs-secondary" onClick={() => setDirectory(true)}>{isDesktop() ? '浏览…' : '选择'}</button></div></div>
+          </section>
+          <section className="rs-section" aria-label="Live Canvas MCP">
+            <h2>Live Canvas MCP</h2>
+            <div className="rs-group">
+              <div className="rs-field-row">
+                <div>
+                  <strong>启用本地画布 Bridge</strong>
+                  <div className="text-xs opacity-70">{bridgeStatus ? (bridgeStatus.running ? `运行中 · 127.0.0.1:${bridgeStatus.port}` : '已关闭') : '仅桌面端与本地开发版可用'}</div>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="启用本地画布 Bridge"
+                  disabled={!bridgeStatus}
+                  checked={Boolean(bridgeStatus?.enabled)}
+                  onChange={event => {
+                    const next = event.currentTarget.checked;
+                    void setBridgeEnabled(next).then(status => { if (status) setBridgeStatus(status); }).catch(err => setError(String(err)));
+                  }}
+                />
+              </div>
+              <div className="rs-field-row">
+                <div><strong>外部 Agent（Claude Code / Cursor / Codex）</strong></div>
+                <button
+                  type="button"
+                  className="rs-secondary"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(mcpConfigSnippet()).then(() => {
+                      setMcpCopied(true);
+                      setTimeout(() => setMcpCopied(false), 2000);
+                    }, () => setError('复制配置失败，请检查剪贴板权限。'));
+                  }}
+                >
+                  {mcpCopied ? '已复制 MCP 配置' : '一键复制 MCP 配置'}
+                </button>
+              </div>
+            </div>
           </section>
         </>}
 

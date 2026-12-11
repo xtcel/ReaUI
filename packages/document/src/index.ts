@@ -6,3 +6,5 @@ export * from './serialize';
 export * from './components';
 export * from './componentCommands';
 export * from './assetReferences';
+export * from './query';
+export * from './operations';

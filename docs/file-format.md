@@ -1,6 +1,6 @@
 # REA UI v2 / v3 / v4 文件格式
 
-一个文档是内存中的虚拟目录。唯一可编辑设计源是清单、页面与组件目录 TSX 文本；AST、索引、React 元素和 DOM 均可重建。`agent/sessions.json` 与 `editor/guides.json` 是随文档保存的编辑器元数据，不参与设计解析；`design/system.json` 是固定设计系统的只读快照，参与渲染与校验但不提供第二份可编辑设计源。浏览器使用 IndexedDB 保存；交换与备份使用 `.reaui`。
+一个文档是内存中的虚拟目录。唯一可编辑设计源是清单、页面与组件目录 TSX 文本；AST、索引、React 元素和 DOM 均可重建。`agent/sessions.json` 与 `editor/guides.json` 是随文档保存的编辑器元数据，不参与设计解析；`design/system.json` 是固定设计系统的只读快照，参与渲染与校验但不提供第二份可编辑设计源。浏览器使用 IndexedDB 保存；交换与备份使用 `.reaui`；桌面端亦可通过「打开文件夹…」直接绑定并双向同步解包目录（仅读写文档白名单路径）。
 
 ## 目录和清单
 

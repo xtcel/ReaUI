@@ -34,6 +34,7 @@ Options:
   --host <addr>    HTTP bind address, default 127.0.0.1
   --token <secret> require Authorization: Bearer <secret> (HTTP mode)
   --ttl <minutes>  idle session lifetime in minutes, default 60
+  --no-live        disable auto-discovery of local editor Bridge (stdio mode)
   --version        print the version
   --help           print this help
 `);
@@ -70,9 +71,10 @@ try {
     process.on('SIGTERM', () => void shutdown());
   } else {
     const root = path.resolve(process.cwd(), typeof flag('root') === 'string' ? flag('root') : '.');
-    const server = module.createReauiServer({ root });
+    const live = !Boolean(flag('no-live'));
+    const server = module.createReauiServer({ root, live });
     await module.startStdio(server);
-    console.error(`[reaui-mcp] workspace ${root}`);
+    console.error(`[reaui-mcp] workspace ${root}${live ? '' : ' (offline only)'}`);
   }
 } catch (error) {
   console.error(`[reaui-mcp] ${error instanceof Error ? error.message : String(error)}`);
