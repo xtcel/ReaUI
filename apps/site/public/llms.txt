@@ -1,0 +1,29 @@
+# REA UI
+
+> Open-source, self-hostable UI design editor for human and AI agent collaboration. React TSX and Tailwind CSS are the single editable design source.
+
+- Website: https://reaui.xtcel.com/
+- Chinese site: https://reaui.xtcel.com/zh/
+- Browser Web Demo: https://reaui.xtcel.com/app/#demo
+- Download Desktop (macOS Apple Silicon / Windows): https://reaui.xtcel.com/download
+- AI Agents & MCP Setup: https://reaui.xtcel.com/agents
+- Documentation: https://reaui.xtcel.com/docs
+- GitHub Repository: https://github.com/xtcel/ReaUI
+- License: Apache-2.0
+
+## Key Packages
+
+- `@xtcel/reaui-cli`: CLI to `init`, `validate`, `pack`, `unpack`, `preview`, and `diff` `.reaui` design documents.
+- `@xtcel/reaui-mcp`: MCP server (`stdio` and Streamable HTTP) exposing `reaui_init`, `reaui_write_page`, `reaui_validate`, `reaui_pack`, `reaui_unpack`, `reaui_preview`, `reaui_diff`, `reaui_create_design`, and resource `reaui://protocol`.
+
+## Core Docs
+
+- [Getting Started](https://reaui.xtcel.com/docs/getting-started): Try the Web Demo, run the CLI with `npx @xtcel/reaui-cli`, or build from source.
+- [Editor Guide](https://reaui.xtcel.com/docs/editor-guide): Canvas, layers, rulers, manual guides, vector tools, and TSX export.
+- [File Format](https://reaui.xtcel.com/docs/file-format): `.reaui` ZIP archive structure (`rea.json`, `pages/*.page.tsx`, `design/system.json`).
+- [Agent Design Protocol](https://reaui.xtcel.com/docs/agent-protocol): Static AST subset rules, `@rea/design` primitives, and Tailwind conventions.
+- [AI Agents & MCP](https://reaui.xtcel.com/docs/agents-mcp): Connect Claude Code, Cursor, Codex CLI, or WorkBuddy.
+- [CLI Reference](https://reaui.xtcel.com/docs/cli-reference): Full `@xtcel/reaui-cli` command reference.
+- [Design Systems](https://reaui.xtcel.com/docs/design-systems): Conversational Design System Studio and `--rea-ds-*` token isolation.
+- [Desktop & Self-Hosting](https://reaui.xtcel.com/docs/desktop-and-self-hosting): macOS Apple Silicon & Windows Tauri builds, local Codex CLI AI setup, and static deployment.
+- [Architecture](https://reaui.xtcel.com/docs/architecture): React 19 frontend, Rust/WASM geometry kernel, and single-source design principles.

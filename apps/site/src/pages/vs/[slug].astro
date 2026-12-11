@@ -1,0 +1,18 @@
+---
+import ComparisonLayout from '../../layouts/ComparisonLayout.astro';
+import { getDictionary } from '../../i18n/utils';
+
+export function getStaticPaths() {
+  return [
+    { params: { slug: 'figma' } },
+    { params: { slug: 'v0' } },
+    { params: { slug: 'lovable' } },
+  ];
+}
+
+const { slug } = Astro.params;
+const dict = getDictionary('en');
+const comparison = dict.comparisons[slug as 'figma' | 'v0' | 'lovable'];
+---
+
+<ComparisonLayout locale="en" comparison={comparison} />

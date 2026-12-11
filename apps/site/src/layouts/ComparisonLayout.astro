@@ -1,0 +1,215 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import { getDictionary, localeHref } from '../i18n/utils';
+import type { ComparisonData, Locale } from '../i18n/types';
+
+interface Props {
+  locale: Locale;
+  comparison: ComparisonData;
+}
+
+const { locale, comparison } = Astro.props;
+const dict = getDictionary(locale);
+const isZh = locale === 'zh';
+const canonicalPath = localeHref(locale, `/vs/${comparison.id}`);
+const origin = 'https://reaui.xtcel.com';
+
+const otherLinks = [
+  { id: 'figma' as const, label: 'REA UI vs Figma' },
+  { id: 'v0' as const, label: 'REA UI vs v0' },
+  { id: 'lovable' as const, label: 'REA UI vs Lovable' },
+];
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: comparison.faqs.map((faq) => ({
+      '@type': 'Question',
+      name: faq.q,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: faq.a,
+      },
+    })),
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: dict.brandName,
+        item: `${origin}${locale === 'zh' ? '/zh' : '/'}`,
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: comparison.headline,
+        item: `${origin}${canonicalPath}`,
+      },
+    ],
+  },
+];
+---
+
+<BaseLayout
+  title={comparison.title}
+  description={comparison.description}
+  locale={locale}
+  canonicalPath={canonicalPath}
+  jsonLd={jsonLd}
+>
+  <section class="bg-[var(--site-bg)] border-b border-[var(--site-border)] py-14 md:py-20">
+    <div class="site-container">
+      <div class="flex flex-wrap items-center gap-2 pb-6 text-xs">
+        {
+          otherLinks.map((item) => {
+            const active = item.id === comparison.id;
+            return (
+              <a
+                href={localeHref(locale, `/vs/${item.id}`)}
+                aria-current={active ? 'page' : undefined}
+                class:list={[
+                  'rounded-md border px-3 py-1.5 font-medium no-underline transition-colors',
+                  active
+                    ? 'border-[var(--site-accent)] bg-[var(--site-selected)] text-[var(--site-accent)]'
+                    : 'border-[var(--site-border)] bg-[var(--site-surface)] text-[var(--site-ink-secondary)] hover:border-[var(--site-accent)]',
+                ]}
+              >
+                {item.label}
+              </a>
+            );
+          })
+        }
+      </div>
+
+      <h1 class="max-w-3xl text-3xl font-bold tracking-tight sm:text-5xl">{comparison.headline}</h1>
+      <p class="mt-4 max-w-2xl text-base leading-relaxed text-[var(--site-ink-secondary)] sm:text-lg">
+        {comparison.summary}
+      </p>
+
+      <div class="mt-8 rounded-xl border border-[var(--site-border)] bg-[var(--site-surface)] p-6">
+        <h2 class="text-base font-semibold text-[var(--site-ink)]">{comparison.verdictTitle}</h2>
+        <p class="mt-2 max-w-3xl text-sm leading-relaxed text-[var(--site-ink-secondary)]">
+          {comparison.verdictBody}
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="border-b border-[var(--site-border)] py-14">
+    <div class="site-container">
+      <h2 class="text-2xl font-bold sm:text-3xl">
+        {isZh ? '核心维度对比' : 'Side-by-side comparison'}
+      </h2>
+
+      <div class="mt-6 overflow-x-auto rounded-xl border border-[var(--site-border)] bg-[var(--site-surface)]">
+        <table class="w-full min-w-[620px] border-collapse text-left text-sm">
+          <thead>
+            <tr class="border-b border-[var(--site-border)] bg-[var(--site-chrome)]">
+              <th class="w-[24%] px-5 py-3.5 font-semibold text-[var(--site-ink)]">
+                {isZh ? '对比维度' : 'Dimension'}
+              </th>
+              <th class="w-[38%] px-5 py-3.5 font-semibold text-[var(--site-accent)]">REA UI</th>
+              <th class="w-[38%] px-5 py-3.5 font-semibold text-[var(--site-ink-secondary)]">
+                {comparison.competitor}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--site-hairline)]">
+            {
+              comparison.rows.map((row) => (
+                <tr>
+                  <td class="px-5 py-4 font-medium text-[var(--site-ink)]">{row.feature}</td>
+                  <td class="bg-[var(--site-selected)]/35 px-5 py-4 font-medium text-[var(--site-ink)]">
+                    {row.reaui}
+                  </td>
+                  <td class="px-5 py-4 text-[var(--site-ink-secondary)]">{row.other}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="border-b border-[var(--site-border)] py-14">
+    <div class="site-container grid gap-8 md:grid-cols-2">
+      <div class="rounded-xl border border-[var(--site-accent)]/40 bg-[var(--site-surface)] p-6">
+        <h2 class="text-xl font-bold text-[var(--site-ink)]">
+          {isZh ? '什么时候更适合选择 REA UI' : 'When to choose REA UI'}
+        </h2>
+        <ul class="mt-4 space-y-3 text-sm leading-relaxed text-[var(--site-ink-secondary)]">
+          {
+            comparison.chooseReaui.map((point) => (
+              <li class="flex items-start gap-2.5">
+                <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--site-accent)]" />
+                <span>{point}</span>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+
+      <div class="rounded-xl border border-[var(--site-border)] bg-[var(--site-surface)] p-6">
+        <h2 class="text-xl font-bold text-[var(--site-ink)]">
+          {isZh ? `什么时候继续选择 ${comparison.competitor}` : `When to choose ${comparison.competitor}`}
+        </h2>
+        <ul class="mt-4 space-y-3 text-sm leading-relaxed text-[var(--site-ink-secondary)]">
+          {
+            comparison.chooseOther.map((point) => (
+              <li class="flex items-start gap-2.5">
+                <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--site-muted)]" />
+                <span>{point}</span>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="border-b border-[var(--site-border)] py-14">
+    <div class="site-container max-w-3xl">
+      <h2 class="text-2xl font-bold">{isZh ? '常见问题' : 'Frequently asked questions'}</h2>
+      <div class="mt-6 divide-y divide-[var(--site-border)] border-y border-[var(--site-border)] bg-[var(--site-surface)]">
+        {
+          comparison.faqs.map((faq) => (
+            <details class="group px-5 py-4">
+              <summary class="cursor-pointer list-none font-display text-base font-semibold text-[var(--site-ink)]">
+                {faq.q}
+              </summary>
+              <p class="mt-2.5 text-sm leading-relaxed text-[var(--site-ink-secondary)]">{faq.a}</p>
+            </details>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="py-16">
+    <div class="site-container flex flex-col items-start justify-between gap-6 rounded-xl border border-[var(--site-border)] bg-[var(--site-surface)] p-8 md:flex-row md:items-center">
+      <div>
+        <h2 class="text-2xl font-bold">{dict.closingCta.title}</h2>
+        <p class="mt-2 max-w-xl text-sm text-[var(--site-ink-secondary)]">{dict.closingCta.subtitle}</p>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <a
+          href="/app/#demo"
+          class="inline-flex h-10 items-center rounded-md bg-[var(--site-accent)] px-5 text-sm font-medium text-[var(--site-on-accent)] no-underline hover:bg-[var(--site-accent-hover)]"
+        >
+          {dict.actions.tryInBrowser}
+        </a>
+        <a
+          href={localeHref(locale, '/download')}
+          class="inline-flex h-10 items-center rounded-md border border-[var(--site-border)] bg-[var(--site-chrome)] px-5 text-sm font-medium text-[var(--site-ink)] no-underline hover:border-[var(--site-accent)]"
+        >
+          {dict.actions.downloadDesktop}
+        </a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

@@ -1,0 +1,90 @@
+---
+import BrandMark from './BrandMark.astro';
+import { getDictionary, switchLocalePath } from '../i18n/utils';
+import type { Locale } from '../i18n/types';
+
+interface Props {
+  locale: Locale;
+  currentPath: string;
+}
+
+const { locale, currentPath } = Astro.props;
+const dict = getDictionary(locale);
+---
+
+<footer class="border-t border-[var(--site-border)] bg-[var(--site-surface)]">
+  <div class="site-container py-14 md:py-16">
+    <div class="grid gap-10 lg:grid-cols-[1.3fr_repeat(4,minmax(0,1fr))]">
+      <div class="space-y-4">
+        <a
+          href={locale === 'zh' ? '/zh' : '/'}
+          class="inline-flex items-center gap-2.5 text-[var(--site-ink)] no-underline"
+        >
+          <BrandMark size={26} />
+          <span class="font-display text-base font-bold tracking-tight">REA UI</span>
+        </a>
+        <p class="max-w-xs text-[13px] leading-relaxed text-[var(--site-muted)]">
+          {dict.footer.tagline}
+        </p>
+        <div class="flex flex-wrap items-center gap-3 pt-1 text-xs text-[var(--site-ink-secondary)]">
+          <a
+            href={switchLocalePath(currentPath, 'en')}
+            class:list={[
+              'no-underline hover:text-[var(--site-accent)]',
+              locale === 'en' ? 'font-semibold text-[var(--site-ink)]' : '',
+            ]}
+          >
+            English
+          </a>
+          <span aria-hidden="true" class="text-[var(--site-border)]">/</span>
+          <a
+            href={switchLocalePath(currentPath, 'zh')}
+            class:list={[
+              'no-underline hover:text-[var(--site-accent)]',
+              locale === 'zh' ? 'font-semibold text-[var(--site-ink)]' : '',
+            ]}
+          >
+            简体中文
+          </a>
+          <span aria-hidden="true" class="text-[var(--site-border)]">·</span>
+          <a href="/llms.txt" class="font-mono text-[11px] no-underline hover:text-[var(--site-accent)]">
+            llms.txt
+          </a>
+          <span aria-hidden="true" class="text-[var(--site-border)]">·</span>
+          <a href="/sitemap-index.xml" class="font-mono text-[11px] no-underline hover:text-[var(--site-accent)]">
+            sitemap
+          </a>
+        </div>
+      </div>
+
+      {
+        dict.footer.groups.map((group) => (
+          <div>
+            <h2 class="font-sans text-xs font-semibold tracking-wide text-[var(--site-ink)]">
+              {group.heading}
+            </h2>
+            <ul class="mt-3.5 space-y-2.5 text-[13px] text-[var(--site-muted)]">
+              {group.links.map((link) => (
+                <li>
+                  <a
+                    href={link.href}
+                    target={link.external ? '_blank' : undefined}
+                    rel={link.external ? 'noopener noreferrer' : undefined}
+                    class="no-underline transition-colors hover:text-[var(--site-accent)]"
+                  >
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </div>
+
+    <div class="mt-12 flex flex-col gap-2 border-t border-[var(--site-hairline)] pt-6 text-xs text-[var(--site-muted)] sm:flex-row sm:items-center sm:justify-between">
+      <p>{dict.footer.legal}</p>
+      <p class="font-mono text-[11px]">reaui.xtcel.com</p>
+    </div>
+  </div>
+</footer>

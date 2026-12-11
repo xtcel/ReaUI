@@ -1,0 +1,39 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="404 — REA UI"
+  description="Page not found on REA UI."
+  locale="en"
+  canonicalPath="/404"
+>
+  <section class="bg-[var(--site-bg)] py-24 md:py-32">
+    <div class="site-container max-w-2xl text-center">
+      <h1 class="text-3xl font-bold sm:text-5xl">404 — This canvas route does not exist</h1>
+      <p class="mt-4 text-base text-[var(--site-ink-secondary)]">
+        Head back to the REA UI homepage, open the live Web Editor, or browse the documentation.
+      </p>
+      <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+        <a
+          href="/"
+          class="inline-flex h-10 items-center rounded-md bg-[var(--site-accent)] px-5 text-sm font-medium text-[var(--site-on-accent)] no-underline hover:bg-[var(--site-accent-hover)]"
+        >
+          Back to Home
+        </a>
+        <a
+          href="/app/#demo"
+          class="inline-flex h-10 items-center rounded-md border border-[var(--site-border)] bg-[var(--site-surface)] px-5 text-sm font-medium text-[var(--site-ink)] no-underline hover:border-[var(--site-accent)]"
+        >
+          Open Web Editor
+        </a>
+        <a
+          href="/docs"
+          class="inline-flex h-10 items-center rounded-md border border-[var(--site-border)] bg-[var(--site-surface)] px-5 text-sm font-medium text-[var(--site-ink-secondary)] no-underline hover:text-[var(--site-ink)]"
+        >
+          Read Docs
+        </a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

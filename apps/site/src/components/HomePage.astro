@@ -1,0 +1,288 @@
+---
+import { HeroCanvasDemo } from './HeroCanvasDemo';
+import { WorkflowTabs } from './WorkflowTabs';
+import { ReauiContainerInspector } from './ReauiContainerInspector';
+import { AgentRecipes } from './AgentRecipes';
+import CopyCommand from './CopyCommand';
+import { getDictionary, localeHref } from '../i18n/utils';
+import type { Locale } from '../i18n/types';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const dict = getDictionary(locale);
+const isZh = locale === 'zh';
+---
+  {/* 1. HERO: Thesis + Interactive Canvas/TSX Workbench inside first viewport */}
+  <section class="bg-[var(--site-surface)] border-b border-[var(--site-border)] pt-10 pb-14 md:pt-14 md:pb-20">
+    <div class="site-container">
+      <div class="grid gap-8 lg:grid-cols-[0.88fr_1.12fr] lg:items-end">
+        <div class="min-w-0">
+          <h1 class="text-[2.35rem] font-bold leading-[1.04] tracking-tight sm:text-[3.25rem] lg:text-[3.55rem]">
+            {dict.hero.title}
+          </h1>
+          <p class="mt-4 max-w-[54ch] text-base leading-relaxed text-[var(--site-ink-secondary)] sm:text-[1.06rem]">
+            {dict.hero.subtitle}
+          </p>
+
+          <div class="mt-7 flex flex-wrap items-center gap-3">
+            <a
+              href="/app/#demo"
+              class="inline-flex h-11 items-center justify-center rounded-md bg-[var(--site-accent)] px-5 text-sm font-medium text-[var(--site-on-accent)] no-underline transition-colors hover:bg-[var(--site-accent-hover)]"
+            >
+              {dict.actions.tryInBrowser}
+            </a>
+            <a
+              href={localeHref(locale, '/download')}
+              class="inline-flex h-11 items-center justify-center rounded-md border border-[var(--site-border)] bg-[var(--site-surface)] px-5 text-sm font-medium text-[var(--site-ink)] no-underline transition-colors hover:border-[var(--site-accent)] hover:text-[var(--site-accent)]"
+            >
+              {dict.actions.downloadDesktop}
+            </a>
+            <a
+              href={localeHref(locale, '/agents')}
+              class="inline-flex h-11 items-center justify-center px-3 text-sm font-medium text-[var(--site-ink-secondary)] underline decoration-[var(--site-border)] underline-offset-4 transition-colors hover:text-[var(--site-accent)]"
+            >
+              {dict.actions.exploreAgents}
+            </a>
+          </div>
+        </div>
+
+        <div class="flex min-w-0 flex-col gap-3 lg:items-end">
+          <CopyCommand
+            client:load
+            command={dict.hero.cliCommand}
+            copyLabel={dict.actions.copy}
+            copiedLabel={dict.actions.copied}
+          />
+          <ul class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--site-muted)]">
+            {
+              dict.hero.trustFacts.map((fact, idx) => (
+                <li class="flex items-center gap-2">
+                  {idx > 0 ? <span aria-hidden="true" class="text-[var(--site-border)]">·</span> : null}
+                  <span>{fact}</span>
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </div>
+
+      <div class="mt-9">
+        <HeroCanvasDemo client:load locale={locale} />
+      </div>
+    </div>
+  </section>
+
+  {/* 2. CLOSED-LOOP WORKFLOW */}
+  <section class="border-b border-[var(--site-border)] bg-[var(--site-bg)] py-16 md:py-24">
+    <div class="site-container">
+      <div class="max-w-2xl">
+        <h2 class="text-2xl font-bold sm:text-4xl">{dict.workflow.title}</h2>
+        <p class="mt-3 text-base leading-relaxed text-[var(--site-ink-secondary)]">
+          {dict.workflow.subtitle}
+        </p>
+      </div>
+
+      <div class="mt-10">
+        <WorkflowTabs client:visible steps={dict.workflow.steps} locale={locale} />
+      </div>
+    </div>
+  </section>
+
+  {/* 3. PRECISION CANVAS & ENGINEERING LEDGER */}
+  <section class="border-b border-[var(--site-border)] bg-[var(--site-surface)] py-16 md:py-24">
+    <div class="site-container">
+      <div class="grid gap-10 lg:grid-cols-[1.18fr_0.82fr] lg:items-start">
+        <div class="min-w-0 space-y-4">
+          <h2 class="text-2xl font-bold sm:text-4xl">{dict.canvasSection.title}</h2>
+          <p class="max-w-2xl text-base leading-relaxed text-[var(--site-ink-secondary)]">
+            {dict.canvasSection.subtitle}
+          </p>
+
+          <figure class="mt-6 overflow-hidden rounded-xl border border-[var(--site-border)] bg-[var(--site-canvas)]">
+            <img
+              src="/images/editor-workspace.png"
+              alt={dict.canvasSection.imageAlt}
+              width="1440"
+              height="804"
+              loading="lazy"
+              class="block h-auto w-full"
+            />
+          </figure>
+        </div>
+
+        <div class="min-w-0 divide-y divide-[var(--site-border)] border-y border-[var(--site-border)]">
+          {
+            dict.canvasSection.specs.map((spec) => (
+              <div class="py-5">
+                <div class="flex items-baseline justify-between gap-4">
+                  <h3 class="font-display text-base font-semibold text-[var(--site-ink)]">{spec.label}</h3>
+                  <span class="font-mono text-xs font-medium text-[var(--site-accent)]">{spec.value}</span>
+                </div>
+                <p class="mt-2 text-sm leading-relaxed text-[var(--site-ink-secondary)]">{spec.note}</p>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+
+  {/* 4. OPEN .REAUI CONTAINER & DESIGN SYSTEM ISOLATION */}
+  <section class="border-b border-[var(--site-border)] bg-[var(--site-bg)] py-16 md:py-24">
+    <div class="site-container">
+      <div class="max-w-2xl">
+        <h2 class="text-2xl font-bold sm:text-4xl">{dict.containerSection.title}</h2>
+        <p class="mt-3 text-base leading-relaxed text-[var(--site-ink-secondary)]">
+          {dict.containerSection.subtitle}
+        </p>
+      </div>
+
+      <div class="mt-10">
+        <ReauiContainerInspector client:visible locale={locale} />
+      </div>
+    </div>
+  </section>
+
+  {/* 5. AI AGENTS & MCP ECOSYSTEM */}
+  <section class="border-b border-[var(--site-border)] bg-[var(--site-surface)] py-16 md:py-24">
+    <div class="site-container">
+      <div class="flex flex-col justify-between gap-6 md:flex-row md:items-end">
+        <div class="max-w-2xl">
+          <h2 class="text-2xl font-bold sm:text-4xl">{dict.agentsSection.title}</h2>
+          <p class="mt-3 text-base leading-relaxed text-[var(--site-ink-secondary)]">
+            {dict.agentsSection.subtitle}
+          </p>
+        </div>
+        <a
+          href={localeHref(locale, '/agents')}
+          class="inline-flex h-10 shrink-0 items-center rounded-md border border-[var(--site-border)] bg-[var(--site-chrome)] px-4 text-sm font-medium text-[var(--site-ink)] no-underline transition-colors hover:border-[var(--site-accent)] hover:text-[var(--site-accent)]"
+        >
+          {dict.agentsSection.cta} →
+        </a>
+      </div>
+
+      <div class="mt-10">
+        <AgentRecipes client:visible locale={locale} />
+      </div>
+
+      <div class="mt-10 rounded-xl border border-[var(--site-border)] bg-[var(--site-bg)] p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-4">
+          <h3 class="font-display text-base font-semibold text-[var(--site-ink)]">
+            {dict.agentsSection.toolsTitle}
+          </h3>
+          <span class="font-mono text-xs text-[var(--site-accent)]">resource: reaui://protocol</span>
+        </div>
+        <div class="grid gap-x-8 gap-y-3 border-t border-[var(--site-border)] pt-4 md:grid-cols-2">
+          {
+            dict.agentsPage.tools.map((tool) => (
+              <div class="flex flex-col gap-0.5 border-b border-[var(--site-hairline)] pb-3 last:border-b-0">
+                <code class="font-mono text-xs font-semibold text-[var(--site-ink)]">{tool.name}</code>
+                <span class="text-xs leading-relaxed text-[var(--site-ink-secondary)]">{tool.role}</span>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+
+  {/* 6. POSITIONING MATRIX */}
+  <section class="border-b border-[var(--site-border)] bg-[var(--site-bg)] py-16 md:py-24">
+    <div class="site-container">
+      <div class="max-w-2xl">
+        <h2 class="text-2xl font-bold sm:text-4xl">{dict.compareSection.title}</h2>
+        <p class="mt-3 text-base leading-relaxed text-[var(--site-ink-secondary)]">
+          {dict.compareSection.subtitle}
+        </p>
+      </div>
+
+      <div class="mt-8 overflow-x-auto rounded-xl border border-[var(--site-border)] bg-[var(--site-surface)]">
+        <table class="w-full min-w-[700px] border-collapse text-left text-sm">
+          <thead>
+            <tr class="border-b border-[var(--site-border)] bg-[var(--site-chrome)]">
+              <th class="w-[18%] px-5 py-3.5 font-semibold text-[var(--site-ink)]">
+                {dict.compareSection.columns[0]}
+              </th>
+              <th class="w-[26%] px-5 py-3.5 font-semibold text-[var(--site-ink-secondary)]">
+                {dict.compareSection.columns[1]}
+              </th>
+              <th class="w-[26%] px-5 py-3.5 font-semibold text-[var(--site-ink-secondary)]">
+                {dict.compareSection.columns[2]}
+              </th>
+              <th class="w-[30%] px-5 py-3.5 font-semibold text-[var(--site-accent)]">
+                {dict.compareSection.columns[3]}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--site-hairline)]">
+            {
+              dict.compareSection.rows.map((row) => (
+                <tr>
+                  <td class="px-5 py-4 font-medium text-[var(--site-ink)]">{row[0]}</td>
+                  <td class="px-5 py-4 text-[var(--site-ink-secondary)]">{row[1]}</td>
+                  <td class="px-5 py-4 text-[var(--site-ink-secondary)]">{row[2]}</td>
+                  <td class="bg-[var(--site-selected)]/35 px-5 py-4 font-medium text-[var(--site-ink)]">
+                    {row[3]}
+                  </td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-5 flex flex-wrap items-center gap-3 text-xs">
+        <span class="font-medium text-[var(--site-muted)]">{dict.compareSection.deepDiveLabel}</span>
+        {
+          dict.compareSection.links.map((link) => (
+            <a
+              href={link.href}
+              class="rounded border border-[var(--site-border)] bg-[var(--site-surface)] px-3 py-1.5 font-medium text-[var(--site-ink)] no-underline transition-colors hover:border-[var(--site-accent)] hover:text-[var(--site-accent)]"
+            >
+              {link.label} →
+            </a>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  {/* 7. CLOSING CONVERSION BAND */}
+  <section class="bg-[var(--site-bg)] py-16 md:py-24">
+    <div class="site-container">
+      <div class="flex flex-col justify-between gap-8 rounded-xl border border-[var(--site-border)] bg-[var(--site-surface)] p-8 md:flex-row md:items-center md:p-12">
+        <div class="max-w-xl">
+          <h2 class="text-2xl font-bold sm:text-4xl">{dict.closingCta.title}</h2>
+          <p class="mt-3 text-base leading-relaxed text-[var(--site-ink-secondary)]">
+            {dict.closingCta.subtitle}
+          </p>
+        </div>
+
+        <div class="flex flex-wrap gap-3">
+          <a
+            href="/app/#demo"
+            class="inline-flex h-11 items-center rounded-md bg-[var(--site-accent)] px-5 text-sm font-medium text-[var(--site-on-accent)] no-underline transition-colors hover:bg-[var(--site-accent-hover)]"
+          >
+            {dict.actions.tryInBrowser}
+          </a>
+          <a
+            href={localeHref(locale, '/download')}
+            class="inline-flex h-11 items-center rounded-md border border-[var(--site-border)] bg-[var(--site-chrome)] px-5 text-sm font-medium text-[var(--site-ink)] no-underline transition-colors hover:border-[var(--site-accent)]"
+          >
+            {dict.actions.downloadDesktop}
+          </a>
+          <a
+            href="https://github.com/xtcel/ReaUI"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex h-11 items-center rounded-md border border-[var(--site-border)] bg-[var(--site-surface)] px-5 text-sm font-medium text-[var(--site-ink-secondary)] no-underline transition-colors hover:text-[var(--site-ink)]"
+          >
+            {isZh ? 'GitHub 仓库' : 'Star on GitHub'}
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>

@@ -1,0 +1,171 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { AgentRecipes } from './AgentRecipes';
+import CopyCommand from './CopyCommand';
+import { getDictionary, localeHref } from '../i18n/utils';
+import type { Locale } from '../i18n/types';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const dict = getDictionary(locale);
+const isZh = locale === 'zh';
+const canonicalPath = localeHref(locale, '/agents');
+const origin = 'https://reaui.xtcel.com';
+
+const minimalPageCode = `import { Page, Frame, Text } from '@rea/design';
+
+export default (
+  <Page id="main" designId="page-root" name="Home" className="bg-[#f8fafc]">
+    <Frame
+      designId="ui-hero"
+      name="Hero"
+      className="absolute left-[0px] top-[0px] w-[1440px] h-[640px] bg-[#ffffff]"
+    >
+      <Text
+        designId="ui-title"
+        name="Title"
+        className="absolute left-[120px] top-[260px] w-[600px] h-[48px] text-[36px] leading-[48px] text-[#0f172a] font-bold"
+      >
+        {"Design, not code"}
+      </Text>
+    </Frame>
+  </Page>
+);`;
+
+const validationJson = `{
+  "ok": false,
+  "stage": "validate",
+  "validation": {
+    "errors": [{
+      "code": "DOC_INVALID",
+      "path": "pages/main.page.tsx",
+      "message": "设计文档仅允许静态 import 和一个默认 JSX 导出。",
+      "hint": "运行 reaui validate --json 查看完整错误列表。"
+    }]
+  }
+}`;
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: dict.agentsPage.title,
+  description: dict.meta.agentsDescription,
+  url: `${origin}${canonicalPath}`,
+  inLanguage: dict.htmlLang,
+};
+---
+
+<BaseLayout
+  title={dict.meta.agentsTitle}
+  description={dict.meta.agentsDescription}
+  locale={locale}
+  canonicalPath={canonicalPath}
+  ogType="article"
+  jsonLd={jsonLd}
+>
+  <section class="border-b border-[var(--site-border)] bg-[var(--site-bg)] py-14 md:py-20">
+    <div class="site-container">
+      <h1 class="max-w-3xl text-3xl font-bold sm:text-5xl">{dict.agentsPage.title}</h1>
+      <p class="mt-4 max-w-2xl text-base leading-relaxed text-[var(--site-ink-secondary)] sm:text-lg">
+        {dict.agentsPage.subtitle}
+      </p>
+
+      <div class="mt-10">
+        <AgentRecipes client:load locale={locale} />
+      </div>
+    </div>
+  </section>
+
+  <section class="border-b border-[var(--site-border)] bg-[var(--site-surface)] py-14 md:py-18">
+    <div class="site-container grid gap-10 lg:grid-cols-2 lg:items-start">
+      <div class="min-w-0 space-y-4">
+        <h2 class="text-2xl font-bold">{dict.agentsPage.validationTitle}</h2>
+        <p class="text-sm leading-relaxed text-[var(--site-ink-secondary)]">
+          {dict.agentsPage.validationSubtitle}
+        </p>
+
+        <ul class="space-y-2.5 pt-2 text-sm text-[var(--site-ink-secondary)]">
+          <li class="flex items-start gap-2.5">
+            <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--site-accent)]" />
+            <span>
+              {
+                isZh
+                  ? '页面仅从 @rea/design 导入原语：Page、Frame、Group、Rect、Ellipse、Text、Vector、Line、Polygon、Star。'
+                  : 'Pages import primitives exclusively from @rea/design: Page, Frame, Group, Rect, Ellipse, Text, Vector, Line, Polygon, Star.'
+              }
+            </span>
+          </li>
+          <li class="flex items-start gap-2.5">
+            <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--site-accent)]" />
+            <span>
+              {
+                isZh
+                  ? '仅允许静态 import 与单一默认 JSX 导出，Props 必须为静态字面量（禁用变量、模板字符串、事件与 .map()）。'
+                  : 'One static import and one default JSX export. Props must be static literals — no variables, handlers, or .map().'
+              }
+            </span>
+          </li>
+          <li class="flex items-start gap-2.5">
+            <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--site-accent)]" />
+            <span>
+              {
+                isZh
+                  ? '样式使用 Tailwind className 与十六进制色值，顶级 Frame 需显式指定定位与宽高。'
+                  : 'Styling uses Tailwind className strings with hex colors; top-level Frames declare explicit positioning and dimensions.'
+              }
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="min-w-0 space-y-4">
+        <div class="font-mono text-xs font-medium text-[var(--site-muted)]">
+          {isZh ? '校验失败时的结构化反馈示例' : 'Structured rejection returned to the agent'}
+        </div>
+        <pre class="overflow-x-auto rounded-xl border border-[var(--site-code-border)] bg-[var(--site-code-bg)] p-4 font-mono text-xs leading-[1.65] text-[#dbe5f6]"><code>{validationJson}</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="border-b border-[var(--site-border)] py-14 md:py-18">
+    <div class="site-container grid gap-10 lg:grid-cols-[1.05fr_0.95fr]">
+      <div class="min-w-0 space-y-4">
+        <h2 class="text-2xl font-bold">{dict.agentsPage.toolsHeading}</h2>
+        <div class="divide-y divide-[var(--site-border)] border-y border-[var(--site-border)] bg-[var(--site-surface)]">
+          {
+            dict.agentsPage.tools.map((tool) => (
+              <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                <code class="font-mono text-xs font-semibold text-[var(--site-accent)]">{tool.name}</code>
+                <span class="text-xs leading-relaxed text-[var(--site-ink-secondary)] sm:text-right">
+                  {tool.role}
+                </span>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+
+      <div class="min-w-0 space-y-4">
+        <h2 class="text-2xl font-bold">{dict.agentsPage.minimalPageTitle}</h2>
+        <pre class="overflow-x-auto rounded-xl border border-[var(--site-code-border)] bg-[var(--site-code-bg)] p-4 font-mono text-xs leading-[1.65] text-[#dbe5f6]"><code>{minimalPageCode}</code></pre>
+
+        <div class="space-y-3 rounded-xl border border-[var(--site-border)] bg-[var(--site-surface)] p-5">
+          <h3 class="text-base font-bold">{dict.agentsPage.remoteTitle}</h3>
+          <p class="text-xs leading-relaxed text-[var(--site-ink-secondary)]">
+            {dict.agentsPage.remoteSubtitle}
+          </p>
+          <CopyCommand
+            client:load
+            command="npx @xtcel/reaui-mcp --http --port 8787 --token &quot;$REAU_MASTER_TOKEN&quot;"
+            copyLabel={dict.actions.copy}
+            copiedLabel={dict.actions.copied}
+            className="w-full justify-between"
+          />
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

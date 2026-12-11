@@ -1,0 +1,123 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { DocsSearch, type SearchDocItem } from './DocsSearch';
+import { getDictionary, localeHref } from '../i18n/utils';
+import type { Locale } from '../i18n/types';
+import { getCollection } from 'astro:content';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const dict = getDictionary(locale);
+const isZh = locale === 'zh';
+const canonicalPath = localeHref(locale, '/docs');
+const origin = 'https://reaui.xtcel.com';
+
+const allDocs = (await getCollection('docs'))
+  .filter((d) => d.data.locale === locale)
+  .sort((a, b) => a.data.order - b.data.order);
+
+const grouped = dict.docsPage.sectionOrder
+  .map((section) => ({
+    section,
+    items: allDocs.filter((d) => d.data.section === section),
+  }))
+  .filter((g) => g.items.length > 0);
+
+const searchItems: SearchDocItem[] = allDocs.map((d) => ({
+  title: d.data.title,
+  description: d.data.description,
+  section: d.data.section,
+  href: localeHref(locale, `/docs/${d.data.slugKey}`),
+}));
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: dict.docsPage.title,
+  description: dict.meta.docsIndexDescription,
+  url: `${origin}${canonicalPath}`,
+  inLanguage: dict.htmlLang,
+};
+---
+
+<BaseLayout
+  title={dict.meta.docsIndexTitle}
+  description={dict.meta.docsIndexDescription}
+  locale={locale}
+  canonicalPath={canonicalPath}
+  jsonLd={jsonLd}
+>
+  <section class="bg-[var(--site-surface)] border-b border-[var(--site-border)] py-14 md:py-20">
+    <div class="site-container">
+      <div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+        <div class="max-w-2xl">
+          <h1 class="text-3xl font-bold sm:text-5xl">{dict.docsPage.title}</h1>
+          <p class="mt-4 text-base leading-relaxed text-[var(--site-ink-secondary)] sm:text-lg">
+            {dict.docsPage.subtitle}
+          </p>
+        </div>
+
+        <div class="w-full max-w-xs">
+          <DocsSearch
+            client:idle
+            items={searchItems}
+            buttonLabel={dict.actions.searchDocs}
+            placeholder={dict.actions.searchPlaceholder}
+            emptyLabel={dict.actions.noSearchResults}
+          />
+        </div>
+      </div>
+
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a
+          href={localeHref(locale, '/docs/getting-started')}
+          class="inline-flex h-10 items-center rounded-md bg-[var(--site-accent)] px-4 text-sm font-medium text-[var(--site-on-accent)] no-underline hover:bg-[var(--site-accent-hover)]"
+        >
+          {isZh ? '从快速开始阅读 →' : 'Start with Getting Started →'}
+        </a>
+        <a
+          href={localeHref(locale, '/docs/agents-mcp')}
+          class="inline-flex h-10 items-center rounded-md border border-[var(--site-border)] bg-[var(--site-surface)] px-4 text-sm font-medium text-[var(--site-ink)] no-underline hover:border-[var(--site-accent)]"
+        >
+          {isZh ? '接入 AI Agent (MCP)' : 'Connect AI Agents (MCP)'}
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="py-14 md:py-18">
+    <div class="site-container space-y-12">
+      {
+        grouped.map((group) => (
+          <div class="grid gap-6 border-b border-[var(--site-border)] pb-10 last:border-b-0 md:grid-cols-[220px_1fr]">
+            <div>
+              <h2 class="text-lg font-bold text-[var(--site-ink)]">{group.section}</h2>
+            </div>
+
+            <div class="divide-y divide-[var(--site-hairline)] rounded-xl border border-[var(--site-border)] bg-[var(--site-surface)]">
+              {group.items.map((item) => (
+                <a
+                  href={localeHref(locale, `/docs/${item.data.slugKey}`)}
+                  class="group flex flex-col justify-between gap-2 px-5 py-4 no-underline transition-colors hover:bg-[var(--site-chrome)] sm:flex-row sm:items-center sm:gap-6"
+                >
+                  <div>
+                    <div class="font-display text-base font-semibold text-[var(--site-ink)] group-hover:text-[var(--site-accent)]">
+                      {item.data.title}
+                    </div>
+                    <p class="mt-1 text-sm text-[var(--site-ink-secondary)]">{item.data.description}</p>
+                  </div>
+                  <span class="shrink-0 font-mono text-xs text-[var(--site-muted)] group-hover:text-[var(--site-accent)]">
+                    →
+                  </span>
+                </a>
+              ))}
+            </div>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+</BaseLayout>

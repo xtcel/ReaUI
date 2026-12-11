@@ -1,0 +1,104 @@
+---
+import '../styles/global.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import { getDictionary, normalizePath, switchLocalePath } from '../i18n/utils';
+import type { Locale } from '../i18n/types';
+
+interface Props {
+  title: string;
+  description: string;
+  locale: Locale;
+  canonicalPath?: string;
+  ogType?: 'website' | 'article';
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[];
+  redirectDemoHash?: boolean;
+}
+
+const {
+  title,
+  description,
+  locale,
+  canonicalPath = Astro.url.pathname,
+  ogType = 'website',
+  jsonLd,
+  redirectDemoHash = false,
+} = Astro.props;
+
+const dict = getDictionary(locale);
+const origin = 'https://reaui.xtcel.com';
+const cleanPath = normalizePath(canonicalPath);
+const canonicalUrl = `${origin}${cleanPath === '/' ? '/' : cleanPath}`;
+const enPath = switchLocalePath(cleanPath, 'en');
+const zhPath = switchLocalePath(cleanPath, 'zh');
+const enUrl = `${origin}${enPath === '/' ? '/' : enPath}`;
+const zhUrl = `${origin}${zhPath}`;
+const ogImageUrl = `${origin}/og-cover.jpg`;
+const ldScripts = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
+---
+
+<!doctype html>
+<html lang={dict.htmlLang}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#f8f9fb" />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="alternate" hreflang="en" href={enUrl} />
+    <link rel="alternate" hreflang="zh-CN" href={zhUrl} />
+    <link rel="alternate" hreflang="x-default" href={enUrl} />
+
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content="REA UI" />
+    <meta property="og:locale" content={dict.ogLocale} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    {
+      ldScripts.map((entry) => (
+        <script type="application/ld+json" set:html={JSON.stringify(entry)} />
+      ))
+    }
+
+    <script is:inline define:vars={{ redirectDemoHash }}>
+      (function () {
+        try {
+          if (redirectDemoHash && /^#\/?demo(\/|$)/.test(location.hash)) {
+            location.replace('/app/#demo');
+            return;
+          }
+          var stored = localStorage.getItem('rea-theme');
+          var dark =
+            stored === 'dark' ||
+            (stored !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', dark ? '#0d0f11' : '#f8f9fb');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="flex min-h-dvh flex-col bg-[var(--site-bg)] text-[var(--site-ink)]">
+    <SiteHeader locale={locale} currentPath={cleanPath} />
+    <main class="flex-1">
+      <slot />
+    </main>
+    <SiteFooter locale={locale} currentPath={cleanPath} />
+  </body>
+</html>

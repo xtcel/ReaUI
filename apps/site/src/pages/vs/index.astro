@@ -1,0 +1,8 @@
+---
+import ComparisonLayout from '../../layouts/ComparisonLayout.astro';
+import { getDictionary } from '../../i18n/utils';
+
+const dict = getDictionary('en');
+---
+
+<ComparisonLayout locale="en" comparison={dict.comparisons.figma} />

@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
       - 'openspec/**'
   workflow_dispatch:
 
@@ -35,15 +33,11 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: pnpm install --frozen-lockfile
-      - name: Build static site
-        run: pnpm build
-        env:
-          # 自定义域名 reaui.xtcel.com 是根路径部署；若改回 project page 子路径，设为 /<repo>/
-          REA_BASE: /
-      - run: touch apps/web/dist/.nojekyll
+      - name: Build static site and web editor
+        run: pnpm build:pages
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: apps/web/dist
+          path: dist-pages
 
   deploy:
     needs: build

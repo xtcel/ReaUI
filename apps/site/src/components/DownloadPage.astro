@@ -1,0 +1,153 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { DownloadMatrix } from './DownloadMatrix';
+import CopyCommand from './CopyCommand';
+import { getDictionary, localeHref } from '../i18n/utils';
+import type { Locale } from '../i18n/types';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const dict = getDictionary(locale);
+const isZh = locale === 'zh';
+const canonicalPath = localeHref(locale, '/download');
+const origin = 'https://reaui.xtcel.com';
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'REA UI Desktop & Web',
+  operatingSystem: 'macOS 12+ (Apple Silicon), Windows x64, Web',
+  applicationCategory: 'DesignApplication',
+  url: `${origin}${canonicalPath}`,
+  downloadUrl: 'https://github.com/xtcel/ReaUI/releases',
+  license: 'https://opensource.org/licenses/Apache-2.0',
+};
+---
+
+<BaseLayout
+  title={dict.meta.downloadTitle}
+  description={dict.meta.downloadDescription}
+  locale={locale}
+  canonicalPath={canonicalPath}
+  jsonLd={jsonLd}
+>
+  <section class="border-b border-[var(--site-border)] bg-[var(--site-bg)] py-14 md:py-20">
+    <div class="site-container">
+      <h1 class="max-w-3xl text-3xl font-bold sm:text-5xl">{dict.downloadPage.title}</h1>
+      <p class="mt-4 max-w-2xl text-base leading-relaxed text-[var(--site-ink-secondary)] sm:text-lg">
+        {dict.downloadPage.subtitle}
+      </p>
+
+      <div class="mt-10">
+        <DownloadMatrix client:load locale={locale} copy={dict.downloadPage} />
+      </div>
+    </div>
+  </section>
+
+  <section class="border-b border-[var(--site-border)] bg-[var(--site-surface)] py-14 md:py-18">
+    <div class="site-container">
+      <div class="max-w-2xl">
+        <h2 class="text-2xl font-bold sm:text-3xl">{dict.downloadPage.matrixTitle}</h2>
+        <p class="mt-2 text-sm text-[var(--site-ink-secondary)]">{dict.downloadPage.matrixSubtitle}</p>
+      </div>
+
+      <div class="mt-8 overflow-x-auto rounded-xl border border-[var(--site-border)]">
+        <table class="w-full min-w-[640px] border-collapse text-left text-sm">
+          <thead>
+            <tr class="border-b border-[var(--site-border)] bg-[var(--site-chrome)]">
+              <th class="w-[36%] px-5 py-3.5 font-semibold text-[var(--site-ink)]">
+                {isZh ? '功能特性' : 'Capability'}
+              </th>
+              <th class="w-[32%] px-5 py-3.5 font-semibold text-[var(--site-accent)]">
+                {isZh ? '桌面端 (Tauri 2)' : 'Desktop App (Tauri 2)'}
+              </th>
+              <th class="w-[32%] px-5 py-3.5 font-semibold text-[var(--site-ink-secondary)]">
+                {isZh ? '纯静态 Web Demo' : 'Static Web Demo'}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--site-hairline)] bg-[var(--site-surface)]">
+            {
+              dict.downloadPage.matrixRows.map((row) => (
+                <tr>
+                  <td class="px-5 py-4 font-medium text-[var(--site-ink)]">{row[0]}</td>
+                  <td class="px-5 py-4 text-[var(--site-ink)]">{row[1]}</td>
+                  <td class="px-5 py-4 text-[var(--site-ink-secondary)]">{row[2]}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="border-b border-[var(--site-border)] py-14 md:py-18">
+    <div class="site-container grid gap-10 lg:grid-cols-2">
+      <div class="min-w-0 space-y-4">
+        <h2 class="text-2xl font-bold">{dict.downloadPage.cliTitle}</h2>
+        <p class="text-sm leading-relaxed text-[var(--site-ink-secondary)]">{dict.downloadPage.cliSubtitle}</p>
+
+        <div class="space-y-2.5 pt-2">
+          <CopyCommand
+            client:load
+            command="npx @xtcel/reaui-cli init ./demo --name &quot;My App&quot; --page main"
+            copyLabel={dict.actions.copy}
+            copiedLabel={dict.actions.copied}
+            className="w-full justify-between"
+          />
+          <CopyCommand
+            client:load
+            command="npx @xtcel/reaui-cli validate ./demo --json"
+            copyLabel={dict.actions.copy}
+            copiedLabel={dict.actions.copied}
+            className="w-full justify-between"
+          />
+          <CopyCommand
+            client:load
+            command="npx @xtcel/reaui-cli pack ./demo --out demo.reaui"
+            copyLabel={dict.actions.copy}
+            copiedLabel={dict.actions.copied}
+            className="w-full justify-between"
+          />
+          <CopyCommand
+            client:load
+            command="npx @xtcel/reaui-cli preview ./demo --out preview.html"
+            copyLabel={dict.actions.copy}
+            copiedLabel={dict.actions.copied}
+            className="w-full justify-between"
+          />
+        </div>
+      </div>
+
+      <div class="min-w-0 space-y-4">
+        <h2 class="text-2xl font-bold">{dict.downloadPage.selfHostTitle}</h2>
+        <p class="text-sm leading-relaxed text-[var(--site-ink-secondary)]">{dict.downloadPage.selfHostSubtitle}</p>
+
+        <pre class="overflow-x-auto rounded-xl border border-[var(--site-code-border)] bg-[var(--site-code-bg)] p-5 font-mono text-xs leading-[1.7] text-[#dbe5f6]"><code>git clone https://github.com/xtcel/ReaUI.git
+cd ReaUI
+rustup target add wasm32-unknown-unknown
+pnpm install --frozen-lockfile
+pnpm dev        # http://127.0.0.1:5173
+pnpm build      # outputs static apps/web/dist</code></pre>
+
+        <p class="text-xs text-[var(--site-muted)]">
+          {
+            isZh
+              ? '更多关于 GitHub Pages、Vercel、Cloudflare Pages 部署与 macOS 桌面签名打包细节，请查阅文档：'
+              : 'For GitHub Pages, Vercel, Cloudflare Pages, and macOS desktop signing details, read: '
+          }
+          <a
+            href={localeHref(locale, '/docs/desktop-and-self-hosting')}
+            class="font-medium text-[var(--site-accent)] underline underline-offset-4"
+          >
+            {isZh ? '桌面端与自托管指南' : 'Desktop & Self-Hosting Guide'}
+          </a>
+        </p>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

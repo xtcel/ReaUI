@@ -1,0 +1,46 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import HomePage from '../../components/HomePage.astro';
+import { getDictionary } from '../../i18n/utils';
+
+const dict = getDictionary('zh');
+const origin = 'https://reaui.xtcel.com';
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'REA UI',
+    applicationCategory: 'DesignApplication',
+    operatingSystem: 'macOS, Windows, Web',
+    license: 'https://opensource.org/licenses/Apache-2.0',
+    url: `${origin}/zh`,
+    downloadUrl: `${origin}/zh/download`,
+    softwareVersion: '0.1.1',
+    description: dict.meta.homeDescription,
+    offers: {
+      '@type': 'Offer',
+      price: '0',
+      priceCurrency: 'USD',
+    },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: 'REA UI',
+    url: origin,
+    inLanguage: dict.htmlLang,
+  },
+];
+---
+
+<BaseLayout
+  title={dict.meta.homeTitle}
+  description={dict.meta.homeDescription}
+  locale="zh"
+  canonicalPath="/zh"
+  jsonLd={jsonLd}
+  redirectDemoHash={true}
+>
+  <HomePage locale="zh" />
+</BaseLayout>
