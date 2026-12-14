@@ -784,6 +784,12 @@ pub fn run() {
         ])
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(
+            tauri_plugin_titlebar::Builder::new()
+                .macos_traffic_light_inset(14.0, 15.0)
+                .macos_titlebar_height(44.0)
+                .build(),
+        )
         .build(tauri::generate_context!())
         .expect("failed to run REA UI desktop")
         .run(|app, event| match event {

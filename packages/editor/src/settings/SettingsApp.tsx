@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useTitlebar, WindowControls } from '@xtcel/tauri-titlebar';
 import { Check, ChevronDown, Cpu, Info, KeyRound, LoaderCircle, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { StorageService } from '@rea/storage';
 import { agentRequest } from '../agent/client';
@@ -73,6 +74,11 @@ export function SettingsApp({ onClose }: { onClose?: () => void }) {
   const [versions, setVersions] = useState<DocumentVersions>(emptyVersions);
   const [bridgeStatus, setBridgeStatus] = useState<BridgeStatusInfo | null>(null);
   const [mcpCopied, setMcpCopied] = useState(false);
+  const titlebar = useTitlebar({
+    desktopOnly: true,
+    disableDrag: Boolean(onClose),
+    showControls: !onClose,
+  });
 
   useEffect(() => {
     void getBridgeStatus().then(setBridgeStatus).catch(() => {});
@@ -147,8 +153,8 @@ export function SettingsApp({ onClose }: { onClose?: () => void }) {
     : '未固定';
 
   return <div className="rs-shell">
-    <aside className="rs-nav">
-      <header className="rs-nav-head">
+    <aside className="rs-nav" data-macos-inset={!onClose && titlebar.showTrafficLightSpacer ? 'true' : undefined}>
+      <header className="rs-nav-head" {...(!onClose ? titlebar.dragProps : {})}>
         <strong>设置</strong>
         {onClose && <button type="button" className="rs-icon-button" aria-label="关闭设置" title="关闭设置" onClick={onClose}><X size={16} /></button>}
       </header>
@@ -161,7 +167,18 @@ export function SettingsApp({ onClose }: { onClose?: () => void }) {
     </aside>
 
     <main className="rs-main">
-      <header className="rs-head"><h1>{COPY[page].title}</h1><p>{COPY[page].lead}</p></header>
+      {!onClose && titlebar.showWindowsControls && (
+        <WindowControls
+          className="rs-window-controls"
+          isMaximized={titlebar.windowState.isMaximized}
+          maximizeButtonRef={titlebar.maximizeButtonRef}
+          onMinimize={titlebar.minimize}
+          onToggleMaximize={titlebar.toggleMaximize}
+          onClose={titlebar.close}
+          labels={{ minimize: '最小化', maximize: '最大化', restore: '向下还原', close: '关闭' }}
+        />
+      )}
+      <header className="rs-head" {...(!onClose ? titlebar.dragProps : {})}><h1>{COPY[page].title}</h1><p>{COPY[page].lead}</p></header>
       <div className="rs-body">
         {error && <div className="rs-error" role="alert"><span>{error}</span><button type="button" aria-label="关闭提示" onClick={() => setError('')}><X size={14} /></button></div>}
 

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-set-snap-layout-rect"
+description = "Enables the set_snap_layout_rect command without any pre-configured scope."
+commands.allow = ["set_snap_layout_rect"]
+
+[[permission]]
+identifier = "deny-set-snap-layout-rect"
+description = "Denies the set_snap_layout_rect command without any pre-configured scope."
+commands.deny = ["set_snap_layout_rect"]

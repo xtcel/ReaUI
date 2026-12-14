@@ -20,6 +20,7 @@
     "@rea/design": "workspace:*",
     "@rea/editor": "workspace:*",
     "@rea/geometry": "workspace:*",
+    "@xtcel/tauri-titlebar": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

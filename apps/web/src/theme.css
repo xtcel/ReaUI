@@ -23,6 +23,7 @@
   --composer-menu:#fafafa; --composer-menu-hover:#ededed; --composer-menu-text:#292929; --composer-menu-muted:#595959; --composer-menu-disabled:#767676;
   --composer-agent:#7861ed; --composer-agent-bg:#efedff;
   --composer-send-bg:#202020; --composer-send-fg:#16ef00; --composer-send-hover:#363636; --composer-send-off-bg:#ededed; --composer-send-off-fg:#969696;
+  --tauri-titlebar-bg:var(--rea-surface); --tauri-titlebar-bg-unfocused:var(--rea-chrome); --tauri-titlebar-fg:var(--rea-text); --tauri-titlebar-fg-muted:var(--rea-muted); --tauri-titlebar-border:var(--rea-border); --tauri-titlebar-control-hover-bg:var(--rea-hover); --tauri-titlebar-control-active-bg:var(--rea-hover-soft);
 }
 [data-theme="dark"] {
   color-scheme:dark;
@@ -61,7 +62,9 @@
 }
 @layer components {
   .rea-shell { @apply grid h-dvh overflow-hidden bg-[var(--rea-surface)]; grid-template-rows:44px minmax(0,1fr); }
-  .rea-toolbar { @apply relative z-20 flex min-w-0 items-center gap-1 border-b border-[var(--rea-border)] bg-[var(--rea-surface)] px-2; }
+  .rea-toolbar { @apply relative z-20 flex min-w-0 items-center gap-1 border-b border-[var(--rea-border)] bg-[var(--rea-surface)] px-2; user-select:none; -webkit-user-select:none; }
+  .rea-toolbar[data-win-controls="true"] { padding-right:0; }
+  .rea-toolbar .tauri-titlebar-controls { margin-left:4px; height:44px; }
   .rea-workspace { @apply relative grid min-h-0; grid-template-columns:var(--rea-left) minmax(0,1fr) var(--rea-right); }
   .rea-left,.rea-right { @apply relative min-h-0 min-w-0 bg-[var(--rea-surface)]; }
   .rea-left { @apply border-r border-[var(--rea-border)]; } .rea-right { @apply border-l border-[var(--rea-border)]; }

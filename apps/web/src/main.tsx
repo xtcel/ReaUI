@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HomeApp, SettingsApp, installDesktopExample, isSettingsLocation } from '@rea/editor';
 import appDesignUrl from '../../../ReaUI_App.reaui?url';
+import '@xtcel/tauri-titlebar/styles.css';
 import './theme.css';
 import './builtinFonts';
 import './home.css';

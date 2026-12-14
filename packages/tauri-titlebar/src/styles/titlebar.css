@@ -1,0 +1,169 @@
+:root {
+  --tauri-titlebar-height: 38px;
+  --tauri-titlebar-bg: rgba(248, 249, 250, 0.92);
+  --tauri-titlebar-bg-unfocused: rgba(242, 243, 245, 0.85);
+  --tauri-titlebar-fg: #18181b;
+  --tauri-titlebar-fg-muted: #71717a;
+  --tauri-titlebar-border: rgba(0, 0, 0, 0.08);
+  --tauri-titlebar-control-width: 46px;
+  --tauri-titlebar-control-hover-bg: rgba(0, 0, 0, 0.06);
+  --tauri-titlebar-control-active-bg: rgba(0, 0, 0, 0.1);
+  --tauri-titlebar-close-hover-bg: #c42b1c;
+  --tauri-titlebar-close-hover-fg: #ffffff;
+  --tauri-titlebar-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tauri-titlebar-bg: rgba(24, 24, 27, 0.92);
+    --tauri-titlebar-bg-unfocused: rgba(24, 24, 27, 0.8);
+    --tauri-titlebar-fg: #f4f4f5;
+    --tauri-titlebar-fg-muted: #a1a1aa;
+    --tauri-titlebar-border: rgba(255, 255, 255, 0.08);
+    --tauri-titlebar-control-hover-bg: rgba(255, 255, 255, 0.08);
+    --tauri-titlebar-control-active-bg: rgba(255, 255, 255, 0.12);
+  }
+}
+
+.dark,
+[data-theme="dark"] {
+  --tauri-titlebar-bg: rgba(24, 24, 27, 0.92);
+  --tauri-titlebar-bg-unfocused: rgba(24, 24, 27, 0.8);
+  --tauri-titlebar-fg: #f4f4f5;
+  --tauri-titlebar-fg-muted: #a1a1aa;
+  --tauri-titlebar-border: rgba(255, 255, 255, 0.08);
+  --tauri-titlebar-control-hover-bg: rgba(255, 255, 255, 0.08);
+  --tauri-titlebar-control-active-bg: rgba(255, 255, 255, 0.12);
+}
+
+.tauri-titlebar {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: var(--tauri-titlebar-height);
+  min-height: var(--tauri-titlebar-height);
+  box-sizing: border-box;
+  background: var(--tauri-titlebar-bg);
+  color: var(--tauri-titlebar-fg);
+  border-bottom: 1px solid var(--tauri-titlebar-border);
+  font-family: var(--tauri-titlebar-font-family);
+  font-size: 13px;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-app-region: drag;
+  transition: background-color 140ms ease;
+}
+
+.tauri-titlebar[data-focused="false"] {
+  background: var(--tauri-titlebar-bg-unfocused);
+  color: var(--tauri-titlebar-fg-muted);
+}
+
+.tauri-titlebar-traffic-spacer {
+  flex: 0 0 auto;
+  height: 100%;
+  transition: width 160ms ease;
+}
+
+.tauri-titlebar-content {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.tauri-titlebar-left,
+.tauri-titlebar-right {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.tauri-titlebar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.tauri-titlebar-title {
+  font-weight: 500;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.tauri-titlebar-drag-region {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  -webkit-app-region: drag;
+}
+
+.tauri-titlebar-no-drag,
+[data-tauri-drag-region] [data-no-drag],
+[data-tauri-drag-region] button,
+[data-tauri-drag-region] a,
+[data-tauri-drag-region] input,
+[data-tauri-drag-region] select,
+[data-tauri-drag-region] textarea,
+[data-tauri-drag-region] [role="button"],
+[data-tauri-drag-region] [role="tab"] {
+  -webkit-app-region: no-drag;
+}
+
+.tauri-titlebar-controls {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  height: 100%;
+  margin-left: auto;
+}
+
+.tauri-titlebar-control-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tauri-titlebar-control-width);
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  outline: none;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+
+.tauri-titlebar-control-btn:hover {
+  background: var(--tauri-titlebar-control-hover-bg);
+}
+
+.tauri-titlebar-control-btn:active {
+  background: var(--tauri-titlebar-control-active-bg);
+}
+
+.tauri-titlebar-control-btn--close:hover {
+  background: var(--tauri-titlebar-close-hover-bg);
+  color: var(--tauri-titlebar-close-hover-fg);
+}
+
+.tauri-titlebar-control-btn--close:active {
+  background: #b22517;
+  color: var(--tauri-titlebar-close-hover-fg);
+}
+
+.tauri-titlebar-control-btn:focus-visible {
+  box-shadow: inset 0 0 0 2px currentColor;
+}

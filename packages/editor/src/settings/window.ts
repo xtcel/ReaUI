@@ -42,6 +42,8 @@ export async function openSettingsWindow(): Promise<'window' | 'in-app'> {
         minHeight: 560,
         center: true,
         resizable: true,
+        titleBarStyle: 'overlay',
+        hiddenTitle: true,
         backgroundColor: surfaceColor(),
       });
       // 创建失败时不能让用户点了没反应：回退到应用内设置页。

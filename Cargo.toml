@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/geometry", "crates/local-agent", "src-tauri"]
+members = ["crates/geometry", "crates/local-agent", "crates/tauri-plugin-titlebar", "src-tauri"]
 default-members = ["crates/geometry"]
 
 [profile.release]
