@@ -3,7 +3,7 @@
   "name": "io.github.xtcel/reaui",
   "title": "REA UI",
   "description": "Create, validate and pack .reaui React TSX design documents that open in an editor.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "websiteUrl": "https://reaui.xtcel.com/",
   "repository": {
     "url": "https://github.com/xtcel/rea.ui",
@@ -21,7 +21,7 @@
     {
       "registryType": "npm",
       "identifier": "@xtcel/reaui-mcp",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

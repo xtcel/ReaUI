@@ -329,7 +329,9 @@ function isVersionPublished(pkgName, version, registry, env) {
   }
   const combined = `${res.stdout}\n${res.stderr}`;
   if (
-    /ERR_PNPM_FETCH_404|E404|404 Not Found|Not Found - 404|No match found/i.test(combined) ||
+    /ERR_PNPM_FETCH_404|ERR_PNPM_PACKAGE_NOT_FOUND|E404|404 Not Found|Not Found - 404|No match(?:ing version)? found/i.test(
+      combined,
+    ) ||
     (res.status === 0 && res.stdout === '')
   ) {
     return false;
