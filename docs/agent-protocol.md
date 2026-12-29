@@ -76,7 +76,7 @@ core/full profile 仅描述语言能力，不再决定复用策略。默认评�
 
 ## 6. 硬性限制
 
-- 每文档最多 12 页；80 图层仅为软预算，不得为了压缩节点破坏布局分组或合并业务内容。
+- 文档页面数无硬性上限（大型多页文档建议按 `--page` 分页读取与修改）；80 图层仅为软预算，不得为了压缩节点破坏布局分组或合并业务内容。
 - 不执行任何页面代码；页面里没有运行时。
 - 不引用外部/远程字体、图片或图标库；可使用内置 SIL OFL 1.1 离线字体（`Inter`、`Plus Jakarta Sans`、`Space Grotesk`、`Newsreader`、`JetBrains Mono`、`Noto Sans SC`、`Noto Serif SC`、`Smiley Sans`）与文档已导入的 `assets/fonts/` 字体，图标用 `Vector` 的 `d` 路径或几何原语绘制。
 - 可用 parameters / variants / overrides / binding / bindings 表达组件内容与状态；不得伪造 library 来源。

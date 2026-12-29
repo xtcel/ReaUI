@@ -144,7 +144,7 @@ export function designSources(files: Readonly<Record<string, string>>): Record<s
   const session = new DocumentSession(files);
   const paths = ['rea.json', ...session.manifest.pages.map(page => page.file), ...(files[COMPONENT_FILE] ? [COMPONENT_FILE] : [])];
   const result = Object.fromEntries(paths.map(path => [path, files[path]]));
-  if (JSON.stringify(result).length > 2_000_000 || session.manifest.pages.length > 12) throw new Error('设计超过 AI 编辑限制（12 页 / 2MB），请减少页面后重试。');
+  if (JSON.stringify(result).length > 2_000_000) throw new Error('设计超过 AI 编辑快照大小限制（2MB），请精简内容后重试。');
   return result;
 }
 
@@ -225,7 +225,7 @@ ${selectionContext}
 }
 export function generatedDocument(value: unknown): { document: DocumentRecord; summary: string } {  if (!value || typeof value !== 'object') throw new Error('没有收到有效的设计结果，请重试。');
   const result = value as { name: string; summary: string; components?:string|null; pages: { id: string; source: string }[] };
-  if (typeof result.name !== 'string' || !result.name.trim() || result.name.length > 120 || typeof result.summary !== 'string' || !Array.isArray(result.pages) || !result.pages.length || result.pages.length > 12) throw new Error('生成结果缺少名称或页面，请重试。');
+  if (typeof result.name !== 'string' || !result.name.trim() || result.name.length > 120 || typeof result.summary !== 'string' || !Array.isArray(result.pages) || !result.pages.length) throw new Error('生成结果缺少名称或页面，请重试。');
   const files: Record<string, string> = {};
   for (const page of result.pages) {
     if (!page || typeof page.source !== 'string' || page.source.length > 500_000 || !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(page.id)) throw new Error('生成页面格式不合法，请重试。');

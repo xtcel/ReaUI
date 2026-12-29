@@ -97,3 +97,14 @@ it('shares editable hierarchy and component reuse rules across generation modes'
   const boundPrompt = uiPrompt('生成看板', agentSystem(builtInSystems[0], true), null);
   expect(boundPrompt).toContain('font-[family-name:var(--rea-ds-typography-family)]');
 });
+
+it('accepts documents with more than 12 pages in generatedDocument and designSources', () => {
+  const pages = Array.from({ length: 15 }, (_, index) => {
+    const id = `page-${index + 1}`;
+    return { id, source: page.replace('id="main"', `id="${id}"`) };
+  });
+  const generated = generatedDocument({ name: '多页项目', summary: '', pages });
+  const sources = designSources(generated.document.files);
+  expect(Object.keys(sources)).toHaveLength(16);
+  expect(sources['pages/page-15.page.tsx']).toContain('id="page-15"');
+});

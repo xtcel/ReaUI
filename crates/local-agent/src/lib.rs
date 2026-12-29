@@ -351,8 +351,8 @@ fn design_paths(files: &Value) -> Result<Vec<String>, String> {
         .ok_or("缺少设计清单。")?;
     let manifest: Value = serde_json::from_str(source).map_err(|_| "设计清单格式错误。")?;
     let pages = manifest["pages"].as_array().ok_or("设计清单缺少页面。")?;
-    if pages.is_empty() || pages.len() > 12 {
-        return Err("AI 编辑最多支持 12 个页面。".into());
+    if pages.is_empty() {
+        return Err("设计清单缺少页面。".into());
     }
     let mut paths = vec!["rea.json".to_string()];
     for page in pages {
@@ -1299,5 +1299,22 @@ echo '{"type":"turn.started"}'
         assert!(!result["context"].as_str().unwrap().contains("secret"));
         assert_eq!(result["files"].as_array().unwrap().len(), 1);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn accepts_more_than_twelve_pages_and_rejects_empty_pages() {
+        let pages: Vec<Value> = (1..=15)
+            .map(|i| {
+                let id = format!("page-{i}");
+                json!({ "id": id, "file": format!("pages/{id}.page.tsx") })
+            })
+            .collect();
+        let manifest = json!({ "pages": pages }).to_string();
+        let paths = design_paths(&json!({ "rea.json": manifest })).unwrap();
+        assert_eq!(paths.len(), 16);
+        assert!(paths.contains(&"pages/page-15.page.tsx".to_string()));
+
+        let empty_manifest = json!({ "pages": [] }).to_string();
+        assert!(design_paths(&json!({ "rea.json": empty_manifest })).is_err());
     }
 }

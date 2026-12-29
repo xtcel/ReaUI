@@ -14,7 +14,7 @@ Two runtimes ship with this plugin:
 
 | Runtime | Use it for | Location |
 |---|---|---|
-| **CLI (primary)** | Everything that touches the user's project files: `init`, `read`, `validate`, `pack`, `unpack`, `preview`, `diff` | `scripts/reaui.mjs` next to this file (wraps `server/reaui-cli`) |
+| **CLI (primary)** | Everything that touches the user's project files: `init`, `read`, `query`, `edit`, `validate`, `pack`, `unpack`, `preview`, `screenshot`, `diff` | `scripts/reaui.mjs` next to this file (wraps `server/reaui-cli`) |
 | **Local MCP (secondary)** | Drafting/validating inside the plugin workspace, plus the `reaui://protocol` resource | `server/reaui-mcp`, tools described in `references/mcp.md` |
 
 Detailed references: `references/cli.md` (commands, flags, exit codes),
@@ -43,7 +43,7 @@ them in the delivery message:
 
 | Item | Default |
 |---|---|
-| Pages | 1 page; 2–4 when the request mentions roles/steps/several screens; hard max 12 |
+| Pages | 1 page; 2–4 when the request mentions roles/steps/several screens; no hard page limit |
 | Artboard | Desktop `1440×1024`; mobile `390×844`; dashboard/list `1280×900` (max 4096) |
 | Visual style | Tokens in `references/design-system.md` unless the user supplies a brand/design system |
 | Copy | User-provided real copy; otherwise idiomatic Chinese placeholders matched to the scenario |
@@ -62,11 +62,11 @@ it; otherwise locate it once):
 SKILL_DIR="/absolute/path/to/reaui-designer/skills/reaui-design"
 reaui() { node "$SKILL_DIR/scripts/reaui.mjs" "$@"; }
 reaui --where       # prints pluginRoot, cli, cliVersion, mcpServer, mcpWorkspace
-reaui --version     # must print 0.3.0 or newer
+reaui --version     # must print 0.4.1 or newer
 node --version       # must be >= 22.18
 ```
 
-- If `--where` fails: retry with `npx -y @xtcel/reaui-cli@0.3.0 <command>`.
+- If `--where` fails: retry with `npx -y @xtcel/reaui-cli@0.4.1 <command>`.
   If the network is unavailable too, use the local MCP for drafting only and
   tell the user the final `.reaui` export needs the CLI.
 - If you cannot locate the skill directory, search for it rather than guessing:
@@ -130,7 +130,7 @@ and checked visually by humans):
   `text-[#30343b]`; sizes `w-[317px]`; shadows `shadow-[0_1px_2px_rgba(...)]`.
 - No percentages, `vw`/`vh`, `calc()`, `env()`, external fonts/images/icons.
   Draw icons with `Vector`/geometry; use `Rect` placeholders for images.
-- Generation budget (editor AI limits): keep **≤ 12 pages**; treat **80 layers per page as a soft planning budget**. Preserve layout hierarchy and independent business elements even when faithful reproduction needs more layers. Keep all content inside the artboard.
+- Generation budget (editor AI limits): no hard page-count limit (for large multi-page documents, read/edit one page at a time with `--page`); treat **80 layers per page as a soft planning budget**. Preserve layout hierarchy and independent business elements even when faithful reproduction needs more layers. Keep all content inside the artboard.
 - Copy is Chinese unless the user asks otherwise.
 
 Write each page as a complete file (write/edit tool or the MCP
@@ -282,7 +282,7 @@ visually accepted or behaves like a running app.
 
 | Symptom | Action |
 |---|---|
-| `CLI missing` / `ENOENT` | Re-run preflight; fallback `npx -y @xtcel/reaui-cli@0.3.0`; if still unavailable, explain and stop file operations |
+| `CLI missing` / `ENOENT` | Re-run preflight; fallback `npx -y @xtcel/reaui-cli@0.4.1`; if still unavailable, explain and stop file operations |
 | MCP tools unavailable | Continue with the CLI; mention the MCP server did not connect |
 | `MANIFEST_INVALID` on a user file | Do not patch JSON; `unpack`/`init` a fresh document and report the original as damaged |
 | `rea.json 清单格式不合法` when opening in REA UI | Likely a v4 document in a pre-v4 editor build (REA UI 0.1.0). Explain and offer the v2 version |

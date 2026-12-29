@@ -1,6 +1,6 @@
-# 本地 MCP 使用指南（插件内置 reaui-mcp 0.3.0）
+# 本地 MCP 使用指南（插件内置 reaui-mcp 0.4.1）
 
-插件内置 `@xtcel/reaui-mcp`（`server/reaui-mcp`），通过 stdio 暴露 13 个工具和
+插件内置 `@xtcel/reaui-mcp`（`server/reaui-mcp`），通过 stdio 暴露 24 个工具和
 1 个 `reaui://protocol` 资源。它是 CLI 的封装：校验结果与 CLI/编辑器一致。
 **CLI 是主路径；MCP 是辅助路径**，原因见下面的工作区限制。
 
@@ -26,6 +26,7 @@
 
 - 宿主支持 `${PLUGIN_ROOT}`（插件安装目录）与 `${PLUGIN_DATA}`（插件数据目录）占位符。
 - 服务端把**启动工作目录**当作工作区；本插件固定为插件根目录。
+- 本地 stdio 模式默认自动发现 `~/.reaui/bridge.json` 连接本机正在运行的 REA UI 编辑器 Bridge（传入 `--no-live` 可禁用自动发现，仅使用离线目录）。
 - 内置入口也可手动运行：
   `node "$SKILL_DIR/../../server/reaui-mcp/bin/reaui-mcp.mjs" --root <绝对目录>`。
 
@@ -61,6 +62,17 @@
 | `reaui_preview` | `path`, `out?` | 生成自包含 `preview.html` |
 | `reaui_diff` | `before`, `after` | 比较两个设计源 |
 | `reaui_create_design` | `path`, `name`, `pages[{id,name,source}]`, `width?`, `height?`, `out?` | 一次完成创建→写页→校验→打包；任一页不合法则不打包 |
+| `reaui_canvas_status` | — | 检查本机 REA UI 编辑器 Bridge 连接状态与当前打开文档 |
+| `reaui_get_selection` | — | 读取实时画布当前选中的 `designId` 与节点摘要 |
+| `reaui_query_nodes` | `path?`, `pageId?`, `kind?`, `name?`, `className?`, `component?`, `parentId?` | 检索节点（支持实时画布或离线 `path`） |
+| `reaui_get_node` | `id`, `path?`, `pageId?` | 读取指定节点的精确 TSX 源码与祖先路径 |
+| `reaui_patch_node` | `id`, `path?`, `pageId?`, `name?`, `hidden?`, `locked?`, `text?`, `props?`, `styles?`, `patchClasses?`, `removeClasses?`, `className?` | 局部修改节点属性、文字、样式或 Tailwind 类名 |
+| `reaui_insert_subtree` | `fragment`, `path?`, `pageId?`, `parentId?`, `index?` | 在容器内插入静态 TSX 子树 |
+| `reaui_replace_subtree` | `id`, `fragment`, `path?`, `pageId?` | 用静态 TSX 替换节点子树 |
+| `reaui_delete_node` | `id`, `path?`, `pageId?` | 删除节点（尊重锁定后代） |
+| `reaui_move_node` | `id`, `path?`, `pageId?`, `parentId?`, `index?`, `styles?` | 调整节点父级或顺序 |
+| `reaui_batch_ops` | `ops[]`, `path?` | 原子提交多个节点修改操作 |
+| `reaui_screenshot` | `path?`, `pageId?`, `out?` | 通过本机浏览器 CDP 导出 PNG 截图与真实 DOM 布局诊断 |
 
 资源：`reaui://protocol`（`text/markdown`，完整设计协议，与仓库
 `docs/agent-protocol.md` 同源）。支持资源的客户端应在会话开始读一次。

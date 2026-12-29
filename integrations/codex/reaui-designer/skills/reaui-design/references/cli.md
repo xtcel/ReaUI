@@ -1,4 +1,4 @@
-# reaui CLI 使用指南（插件内置 0.3.0）
+# reaui CLI 使用指南（插件内置 0.4.1）
 
 本插件内置一份**可离线运行**的 `@xtcel/reaui-cli`（`server/reaui-cli`），并为它提供了稳定入口：
 `skills/reaui-design/scripts/reaui.mjs`。所有写文件、校验、打包操作都必须走它，
@@ -11,15 +11,15 @@ SKILL_DIR="/绝对路径/reaui-designer/skills/reaui-design"
 reaui() { node "$SKILL_DIR/scripts/reaui.mjs" "$@"; }
 
 reaui --where     # 输出 pluginRoot / cli / cliVersion / mcpServer / mcpWorkspace
-reaui --version   # 0.3.0
+reaui --version   # 0.4.1
 node --version     # 需要 >= 22.18
 ```
 
 - `--where` 失败：说明插件安装不完整，先让用户重新安装插件。
 - 如需覆盖入口：设置环境变量 `REAUI_CLI=/path/to/reaui.mjs`。
 - 没有内置运行时的环境可回退：
-  `npx -y @xtcel/reaui-cli@0.3.0 <command>`（需要 Node 与网络）。
-- 内置 CLI 就是公开发布的 `@xtcel/reaui-cli@0.3.0`（2026-11-17 构建），包含 v2/v3/v4 清单与设计系统校验，以及 audit、components、read；npm 与插件内置产物一致。
+  `npx -y @xtcel/reaui-cli@0.4.1 <command>`（需要 Node 与网络）。
+- 内置 CLI 就是公开发布的 `@xtcel/reaui-cli@0.4.1`，包含 v2/v3/v4 清单与设计系统校验，以及 `audit`、`components`、`read`、`query`、`edit`、`screenshot` 与内置离线字体；npm 与插件内置产物一致。
 
 ## 2. 命令与选项
 
@@ -27,6 +27,8 @@ node --version     # 需要 >= 22.18
 |---|---|---|
 | `init <dir>` | 创建最小合法文档（`rea.json` + 页面） | `--name`、`--page <id>`（可重复）、`--page-name <名>`（可重复）、`--width`、`--height` |
 | `read <dir\|file.reaui>` | 读取结构大纲：页面、画板、图层、世界坐标、文案（不改源） | `--json`、`--page <id>`、`--depth <n>` |
+| `query <dir\|file.reaui>` | 按类型、类名、组件或 ID 检索节点与源码 | `--json`、`--page <id>`、`--kind`、`--name`、`--class`、`--component`、`--parent`、`--id` |
+| `edit <dir>` | 对目录执行局部节点修改、插替或批量原子提交 | `--json`、`--ops-file <file>` |
 | `components init <dir>` | 添加空组件目录，v2 升 v3，保留 v4，已有目录不覆盖 | — |
 | `audit <dir\|file.reaui>` | 启发式可编辑性建议（不改源） | `--json`、`--strict` |
 | `validate <dir\|file.reaui>` | 校验目录或 `.reaui` | `--json`、`--strict`、`--system <system.json>` |
@@ -34,6 +36,7 @@ node --version     # 需要 >= 22.18
 | `unpack <file.reaui>` | 解包为可编辑目录 | `--out <dir>`、`--force` |
 | `diff <before> <after>` | 比较两个设计源 | — |
 | `preview <dir>` | 生成自包含 HTML 预览 | `--out <html>` |
+| `screenshot <dir\|file.reaui>` | 通过本机浏览器 CDP 导出 PNG 截图与真实 DOM 布局诊断 | `--out <file>`、`--page <id>`、`--json` |
 | `mcp` | 启动 MCP server（转发给 `@xtcel/reaui-mcp`） | 见 `mcp.md` |
 
 通用：`--json`（机器可读输出）、`--help`、`--version`。
@@ -97,7 +100,7 @@ reaui read ./designs/landing.reaui --json     # .reaui 直接读，不落盘
   静态阶段算不出这类节点的最终位置。
 - `text` 只出现在 `Text`；`component`/`values` 只出现在 `Instance`。
 - `--depth <n>`：`Page` 根为 0，`--depth 2` 保留画板与一级子节点，用于先看骨架再下钻。
-- 整体 79 节点的页面 JSON 约 35KB；12 页文档不要一次全读，按 `--page` 分开读。
+- 整体 79 节点的页面 JSON 约 35KB；大型多页文档不要一次全读，按 `--page` 分开读。
 - `preview.html` **不是**读取通道：样式已编译、`Vector` 已转 SVG、`Instance` 已展开，
   且没有反向导入。要视觉结果请人眼看预览，要改稿读 TSX / 用 `read`。
 
@@ -217,7 +220,7 @@ Error: listen EPERM: operation not permitted 0.0.0.0:24678
 |---|---|---|
 | `DOC_EXISTS` | 目标目录已有 `rea.json` | 换目录，或备份后删除旧文档，不要覆盖 |
 | `未知选项：--system` | 运行的不是本插件内置 CLI（旧版/旧构建） | 用 `reaui --where` 确认 `cliVersion`，必要时重装插件 |
-| `ENOENT` / 找不到 CLI | 插件安装不完整 | 重新安装插件；或 `npx -y @xtcel/reaui-cli@0.3.0` |
+| `ENOENT` / 找不到 CLI | 插件安装不完整 | 重新安装插件；或 `npx -y @xtcel/reaui-cli@0.4.1` |
 | `validate` 输出为空 | 命令被截断/用错 Node | 检查 `node --version >= 22.18`，检查退出码 |
 | 打包后编辑器打不开 | 多为 v4 文档 + 旧编辑器，或文件被手工改过 | 用 CLI 重新 `validate`；确认编辑器版本；不要手改清单 |
 | 预览 HTML 打开空白 | 预览未生成成功/路径错误 | 检查 `preview` 退出码与输出文件是否存在 |

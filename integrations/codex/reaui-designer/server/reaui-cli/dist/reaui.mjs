@@ -1,10 +1,11 @@
 import { createRequire } from "node:module";
-import { link, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire as createRequire$1 } from "module";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { homedir, tmpdir } from "node:os";
 // \0rolldown/runtime.js
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
@@ -117,7 +118,19 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
 	"id",
 	"format",
 	"system",
-	"depth"
+	"depth",
+	"kind",
+	"class",
+	"component",
+	"parent",
+	"node",
+	"limit",
+	"ops",
+	"ops-file",
+	"label",
+	"artboard",
+	"scale",
+	"browser"
 ]);
 var ALIASES = {
 	o: "out",
@@ -149,7 +162,7 @@ function parseArgs(argv) {
 		}
 		const [rawName, inline] = token.replace(/^--?/, "").split("=", 2);
 		const name = ALIASES[rawName] ?? rawName;
-		if (name === "help" || name === "version" || name === "json" || name === "force" || name === "quiet" || name === "strict" || name === "components") {
+		if (name === "help" || name === "version" || name === "json" || name === "force" || name === "quiet" || name === "strict" || name === "components" || name === "source" || name === "diagnose") {
 			if (inline !== void 0) throw new CliError("USAGE_FLAG", `选项 --${name} 不接受值。`, void 0, "移除该选项后的值。");
 			flags.add(name);
 			continue;
@@ -13472,6 +13485,189 @@ function inspectPage(source, derived = false) {
 		nodes
 	};
 }
+// ../design/src/fontAssets.ts
+var FONT_MIME = {
+	woff: "font/woff",
+	woff2: "font/woff2",
+	ttf: "font/ttf",
+	otf: "font/otf"
+};
+var familyMatch = new RegExp(`^rea-font-[a-f0-9]{16}-(woff2?|ttf|otf)-((?:[a-f0-9]{2}){1,128})$`);
+function fontAssetFromFamily(family) {
+	const match = familyMatch.exec(family);
+	if (!match) return;
+	return {
+		family,
+		label: new TextDecoder().decode(Uint8Array.from(match[2].match(/../g), (hex) => parseInt(hex, 16))),
+		path: `assets/fonts/${family}.${match[1]}`
+	};
+}
+function fontAssetFromPath(path) {
+	const family = /^assets\/fonts\/([^/.]+)\.[a-z0-9]+$/.exec(path)?.[1];
+	const font = family && fontAssetFromFamily(family);
+	return font && font.path === path ? font : void 0;
+}
+function fontFaceCss(font, url) {
+	return `@font-face{font-family:${font.family};font-display:swap;src:url(${JSON.stringify(url)})}`;
+}
+// ../design/src/builtinFonts.ts
+var WEIGHTS_FULL = [
+	100,
+	200,
+	300,
+	400,
+	500,
+	600,
+	700,
+	800,
+	900
+];
+var WEIGHTS_200_800 = [
+	200,
+	300,
+	400,
+	500,
+	600,
+	700,
+	800
+];
+var WEIGHTS_300_700 = [
+	300,
+	400,
+	500,
+	600,
+	700
+];
+var WEIGHTS_200_900 = [
+	200,
+	300,
+	400,
+	500,
+	600,
+	700,
+	800,
+	900
+];
+var DEFAULT_SANS_STACK = "\"Inter\", \"Noto Sans SC\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif";
+var DEFAULT_SERIF_STACK = "\"Newsreader\", \"Noto Serif SC\", ui-serif, Georgia, Cambria, \"Times New Roman\", Times, serif";
+var DEFAULT_MONO_STACK = "\"JetBrains Mono\", \"Noto Sans SC\", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace";
+var BUILTIN_FONT_FAMILIES = new Set([
+	{
+		family: "Inter",
+		label: "Inter",
+		category: "sans",
+		scripts: ["latin"],
+		weights: WEIGHTS_FULL,
+		license: "OFL-1.1",
+		fallback: "Inter, Noto Sans SC",
+		summary: "现代 UI 无衬线主力，数字与西文极清晰，适合替代 SF Pro / Segoe UI / Roboto"
+	},
+	{
+		family: "Plus Jakarta Sans",
+		label: "Plus Jakarta Sans",
+		category: "sans",
+		scripts: ["latin"],
+		weights: WEIGHTS_200_800,
+		license: "OFL-1.1",
+		fallback: "Plus Jakarta Sans, Noto Sans SC",
+		summary: "现代几何无衬线，圆润友好，适合替代 Circular / Gilroy / Poppins / Avenir"
+	},
+	{
+		family: "Space Grotesk",
+		label: "Space Grotesk",
+		category: "display",
+		scripts: ["latin"],
+		weights: WEIGHTS_300_700,
+		license: "OFL-1.1",
+		fallback: "Space Grotesk, Noto Sans SC",
+		summary: "硬朗科技感几何标题字体，适合开发者工具、AI 产品与大数字展示"
+	},
+	{
+		family: "Newsreader",
+		label: "Newsreader",
+		category: "serif",
+		scripts: ["latin"],
+		weights: WEIGHTS_200_800,
+		license: "OFL-1.1",
+		fallback: "Newsreader, Noto Serif SC",
+		summary: "人文编辑衬线字体，适合替代 Playfair Display / New York / Georgia"
+	},
+	{
+		family: "JetBrains Mono",
+		label: "JetBrains Mono",
+		category: "mono",
+		scripts: ["latin"],
+		weights: WEIGHTS_FULL,
+		license: "OFL-1.1",
+		fallback: "JetBrains Mono, Noto Sans SC",
+		summary: "等宽代码与数据数字字体，适合替代 SF Mono / Fira Code / Consolas"
+	},
+	{
+		family: "Noto Sans SC",
+		label: "思源黑体 (Noto Sans SC)",
+		category: "sans",
+		scripts: ["latin", "cjk"],
+		weights: WEIGHTS_FULL,
+		license: "OFL-1.1",
+		fallback: "Inter, Noto Sans SC",
+		summary: "全字重简体中文无衬线基石，字库完整，适合替代苹方 / 微软雅黑 / 鸿蒙黑体"
+	},
+	{
+		family: "Noto Serif SC",
+		label: "思源宋体 (Noto Serif SC)",
+		category: "serif",
+		scripts: ["latin", "cjk"],
+		weights: WEIGHTS_200_900,
+		license: "OFL-1.1",
+		fallback: "Newsreader, Noto Serif SC",
+		summary: "全字重简体中文衬线字体，适合杂志阅读、人文品牌与书卷风格界面"
+	},
+	{
+		family: "Smiley Sans",
+		label: "得意黑 (Smiley Sans)",
+		category: "display",
+		scripts: ["latin", "cjk"],
+		weights: [400],
+		license: "OFL-1.1",
+		fallback: "Smiley Sans, Noto Sans SC",
+		summary: "紧凑斜体美术黑体，适合营销海报、Banner 主视觉与运营角标"
+	}
+].map((font) => font.family));
+var SINGLE_NAME_PATTERN = /^[\p{L}\p{N} _-]+$/u;
+var TOKEN_VAR_PATTERN$1 = /^var\(--rea-ds-[a-z0-9-]+\)$/;
+function isSafeFontName(name) {
+	return SINGLE_NAME_PATTERN.test(name.trim());
+}
+function isSafeFontTokenVar(value) {
+	return TOKEN_VAR_PATTERN$1.test(value.trim());
+}
+/** Split a CSS/UI font stack such as `"Inter", 'Noto Sans SC'` into clean family names. */
+function parseFontStack(value) {
+	const parts = [];
+	for (const raw of value.split(",")) {
+		const cleaned = raw.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+		if (cleaned) parts.push(cleaned);
+	}
+	return parts;
+}
+function formatFontStackValue(families) {
+	return families.map((name) => name.trim()).filter(Boolean).join(", ");
+}
+/** Convert a property-panel font input value (`system-ui`, `Inter, Noto Sans SC`, `var(--rea-ds-*)`) to Tailwind className. */
+function formatFontStackClass(value) {
+	const trimmed = value.trim();
+	if (!trimmed) return void 0;
+	const keywordMap = {
+		"system-ui": "font-sans",
+		serif: "font-serif",
+		monospace: "font-mono"
+	};
+	if (keywordMap[trimmed]) return keywordMap[trimmed];
+	if (isSafeFontTokenVar(trimmed)) return `font-[family-name:${trimmed}]`;
+	const families = parseFontStack(trimmed);
+	if (!families.length || !families.every(isSafeFontName)) return void 0;
+	return `font-[${families.map((name) => `'${name.replaceAll(" ", "_")}'`).join(",")}]`;
+}
 // ../document/src/parsePage.ts
 function jsxText(value) {
 	const lines = value.replace(/\t/g, " ").split(/\r\n|\n|\r/);
@@ -14434,7 +14630,7 @@ var channel = (value) => {
 	const s = value / 255;
 	return s <= .03928 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
 };
-function relativeLuminance(hex) {
+function relativeLuminance$1(hex) {
 	const value = hex.replace("#", "");
 	const full = value.length === 3 ? value.split("").map((char) => char + char).join("") : value.slice(0, 6);
 	const [r, g, b] = [
@@ -14444,8 +14640,8 @@ function relativeLuminance(hex) {
 	].map((index) => channel(parseInt(full.slice(index, index + 2), 16)));
 	return .2126 * r + .7152 * g + .0722 * b;
 }
-function contrastRatio(a, b) {
-	const [high, low] = [relativeLuminance(a), relativeLuminance(b)].sort((left, right) => right - left);
+function contrastRatio$1(a, b) {
+	const [high, low] = [relativeLuminance$1(a), relativeLuminance$1(b)].sort((left, right) => right - left);
 	return (high + .05) / (low + .05);
 }
 /** Suggested token path for a literal value, used by conformance hints. */
@@ -14758,7 +14954,7 @@ function contrastIssues(system) {
 	for (const [foreground, background] of contrastPairs(system.tokens)) {
 		const fg = resolveColor(system.tokens, foreground), bg = resolveColor(system.tokens, background);
 		if (!fg || !bg) continue;
-		const ratio = contrastRatio(fg, bg);
+		const ratio = contrastRatio$1(fg, bg);
 		if (ratio >= 4.5) continue;
 		issues.push({
 			code: "DS_CONTRAST",
@@ -15354,6 +15550,32 @@ var numeric = (v) => {
 	if (typeof v !== "number" || !Number.isFinite(v)) throw new Error("请输入有限数值。");
 	return Object.is(v, -0) ? 0 : v;
 };
+function parseFontFamilyArbitrary(raw) {
+	const value = raw.replace(/^\[|\]$/g, "").trim();
+	if (!value) return void 0;
+	if (value.startsWith("family-name:")) {
+		const token = value.slice(12).trim();
+		return isSafeFontTokenVar(token) ? token : void 0;
+	}
+	const segments = value.split(",");
+	const families = [];
+	for (const part of segments) {
+		const cleaned = part.replace(/^[\s_]+|[\s_]+$/g, "");
+		if (!cleaned) return void 0;
+		if (cleaned.startsWith("'") && cleaned.endsWith("'") && cleaned.length >= 3) {
+			const name = cleaned.slice(1, -1).replaceAll("_", " ").trim();
+			if (!isSafeFontName(name)) return void 0;
+			families.push(name);
+			continue;
+		}
+		if (/^[a-zA-Z][\w-]*$/.test(cleaned)) {
+			families.push(cleaned);
+			continue;
+		}
+		return;
+	}
+	return families.length ? formatFontStackValue(families) : void 0;
+}
 function installExtendedGroups(groups) {
 	function add(key, matches, read, write) {
 		groups[key] = {
@@ -15487,18 +15709,16 @@ function installExtendedGroups(groups) {
 		"sans",
 		"serif",
 		"mono"
-	].includes(t.value ?? "") || /^\[(?:'[^']+'|[a-zA-Z][\w-]*)\]$/.test(t.value ?? "")), (t) => ({
+	].includes(t.value ?? "") || Boolean(t.value?.startsWith("[") && t.value.endsWith("]") && parseFontFamilyArbitrary(t.value) !== void 0)), (t) => ({
 		sans: "system-ui",
 		serif: "serif",
 		mono: "monospace"
-	})[t.value ?? ""] ?? inner(t).replace(/^'|'$/g, "").replaceAll("_", " "), (v) => {
+	})[t.value ?? ""] ?? parseFontFamilyArbitrary(t.value ?? ""), (v) => {
 		if (v == null) return;
-		if (typeof v !== "string" || !/^[\p{L}\p{N} _-]+$/u.test(v)) throw new Error("字体名称无效。");
-		return {
-			"system-ui": "font-sans",
-			serif: "font-serif",
-			monospace: "font-mono"
-		}[v] ?? `font-['${v.replaceAll(" ", "_")}']`;
+		if (typeof v !== "string") throw new Error("字体名称无效。");
+		const formatted = formatFontStackClass(v);
+		if (!formatted) throw new Error("字体名称无效。");
+		return formatted;
 	});
 	add("leading", (t) => t.utility === "leading", (t) => {
 		const v = inner(t);
@@ -15675,6 +15895,122 @@ function parseShadows(value) {
 		});
 	}
 	return shadows;
+}
+// ../tailwind/src/paints.ts
+var BLEND_MODES = [
+	"normal",
+	"multiply",
+	"screen",
+	"overlay",
+	"darken",
+	"lighten",
+	"color-dodge",
+	"color-burn",
+	"hard-light",
+	"soft-light",
+	"difference",
+	"exclusion",
+	"hue",
+	"saturation",
+	"color",
+	"luminosity",
+	"plus-lighter"
+];
+var imagePattern = /^url\((['"]?)(assets\/[a-zA-Z0-9_./-]+)\1\)$/;
+function imagePaintPath(value) {
+	const path = imagePattern.exec(value)?.[2];
+	return path && path.split("/").every((part) => part && part !== "." && part !== "..") ? path : void 0;
+}
+function parseGradient(value) {
+	const match = /^(linear|radial)-gradient\(([^,]+),(.+)\)$/.exec(value);
+	if (!match) return;
+	const [, kind, direction, rawStops] = match;
+	const angle = /^-?(?:\d+\.?\d*|\.\d+)deg$/.test(direction) ? Number(direction.slice(0, -3)) : NaN;
+	if (kind === "linear" ? !Number.isFinite(angle) : direction !== "ellipse_at_center") return;
+	const stops = rawStops.split(",").map((raw) => {
+		const stop = /^_?(#[\da-f]{6})([\da-f]{2})?_(\d+(?:\.\d+)?)%$/i.exec(raw);
+		if (!stop || Number(stop[3]) > 100) return;
+		return {
+			hex: stop[1].toUpperCase(),
+			opacity: stop[2] ? Math.round(parseInt(stop[2], 16) * 100 / 255) : 100,
+			position: Number(stop[3])
+		};
+	});
+	if (stops.length < 2 || stops.some((stop) => stop === void 0)) return;
+	const validStops = stops;
+	if (validStops.some((stop, index) => index > 0 && stop.position < validStops[index - 1].position)) return;
+	return kind === "linear" ? {
+		kind,
+		angle,
+		stops: validStops
+	} : {
+		kind: "radial",
+		stops: validStops
+	};
+}
+var arbitrary$1 = (token, property) => token.utility.startsWith(`[${property}:`) ? token.utility.slice(property.length + 2, -1) : void 0;
+var arbitraryBackgroundImage = (token) => token.utility === "bg" ? /^\[(?:image:)?((?:url|[\w-]+-gradient)\(.+\))\]$/.exec(token.value ?? "")?.[1] : void 0;
+var paintKeyword = /^(?:bg-(?:none|gradient-to-[a-z]+|(?:linear|radial|conic)(?:-.+)?))$/;
+function isGradientStopToken(token) {
+	return [
+		"from",
+		"via",
+		"to"
+	].includes(token.utility) || /^\[--tw-gradient-(?:from|via|to)(?:-position)?:/.test(token.utility);
+}
+function installPaintGroups(groups) {
+	groups["background-image"] = {
+		key: "background-image",
+		matches: (token) => arbitrary$1(token, "background-image") !== void 0 || !!arbitraryBackgroundImage(token) || paintKeyword.test(`${token.utility}${token.value ? `-${token.value}` : ""}`),
+		read: (token) => arbitrary$1(token, "background-image") ?? arbitraryBackgroundImage(token) ?? (token.value === "none" ? "none" : token.raw),
+		write: (value) => {
+			if (value == null) return;
+			if (value === "none") return "bg-none";
+			if (typeof value !== "string" || !imagePaintPath(value) && !parseGradient(value)) throw new Error("填充参数无效。");
+			return `[background-image:${value}]`;
+		}
+	};
+	const choices = {
+		"background-size": {
+			cover: "bg-cover",
+			contain: "bg-contain",
+			auto: "bg-auto",
+			"100%_100%": "[background-size:100%_100%]"
+		},
+		"background-repeat": {
+			repeat: "bg-repeat",
+			"no-repeat": "bg-no-repeat",
+			"repeat-x": "bg-repeat-x",
+			"repeat-y": "bg-repeat-y",
+			round: "bg-repeat-round",
+			space: "bg-repeat-space"
+		},
+		"background-position": {
+			center: "bg-center",
+			bottom: "bg-bottom",
+			"bottom-left": "bg-bottom-left",
+			"bottom-right": "bg-bottom-right",
+			left: "bg-left",
+			right: "bg-right",
+			top: "bg-top",
+			"top-left": "bg-top-left",
+			"top-right": "bg-top-right"
+		},
+		"mix-blend-mode": Object.fromEntries(BLEND_MODES.map((mode) => [mode, `mix-blend-${mode}`]))
+	};
+	for (const [property, values] of Object.entries(choices)) {
+		const valueOf = (token) => Object.keys(values).find((value) => values[value] === (token.value === void 0 ? token.utility : `${token.utility}-${token.value}`));
+		groups[property] = {
+			key: property,
+			matches: (token) => arbitrary$1(token, property) !== void 0 || valueOf(token) !== void 0 || property === "background-size" && /^size-\[.+\]$/.test(token.value ?? "") && token.utility === "bg" || property === "background-position" && /^position-\[.+\]$/.test(token.value ?? "") && token.utility === "bg",
+			read: (token) => arbitrary$1(token, property) ?? valueOf(token) ?? token.raw,
+			write: (value) => {
+				if (value == null) return;
+				if (typeof value !== "string" || !Object.hasOwn(values, value)) throw new Error("样式选项无效。");
+				return values[value];
+			}
+		};
+	}
 }
 // ../tailwind/src/groups.ts
 var SPACING_SCALE = Object.fromEntries([
@@ -15942,6 +16278,7 @@ groups.opacity = {
 };
 var PROPERTY_GROUPS = groups;
 installExtendedGroups(PROPERTY_GROUPS);
+installPaintGroups(PROPERTY_GROUPS);
 function fixedValue(className, key) {
 	const matches = className.trim().split(/\s+/).map(parseClassToken).filter((t) => t.variants.length === 0 && PROPERTY_GROUPS[key].matches(t));
 	if (matches.length !== 1) return void 0;
@@ -15989,7 +16326,7 @@ function patchClassName(className, groupKey, value) {
 	const parsedTokens = parseClassNames(className);
 	const matchIndices = [];
 	parsedTokens.forEach((t, i) => {
-		if (t.variants.length === 0 && group.matches(t)) matchIndices.push(i);
+		if (t.variants.length === 0 && (group.matches(t) || groupKey === "background-image" && isGradientStopToken(t))) matchIndices.push(i);
 	});
 	const newClass = group.write(value);
 	if (!newClass) {
@@ -27302,7 +27639,7 @@ function collectCandidates(classNames) {
 	return [...new Set([...classNames].flatMap(splitClassNames))];
 }
 var TailwindCompiler = class {
-	compiler = zf(`@layer theme, base, components, utilities;\n@layer theme { ${theme_default} }\n@layer base { ${preflight_default} }\n@tailwind utilities;`);
+	compiler = zf(`@layer theme, base, components, utilities;\n@layer theme { ${theme_default} }\n@theme { --font-sans: ${DEFAULT_SANS_STACK}; --font-serif: ${DEFAULT_SERIF_STACK}; --font-mono: ${DEFAULT_MONO_STACK}; }\n@layer base { ${preflight_default} }\n@tailwind utilities;`);
 	known = /* @__PURE__ */ new Set();
 	css = "";
 	queue = Promise.resolve();
@@ -27856,12 +28193,18 @@ function resolvePage(page, catalog, preview) {
 			for (const content of ownContents) if (!matchedContents.has(content)) throw new Error(`插槽不存在：${content.slot}`);
 			const rootClass = resolved.props.className ?? "", width = fixedValue(rootClass, "width"), height = fixedValue(rootClass, "height");
 			let cls = ip.className ?? "";
-			if (fixedValue(cls, "width") === void 0 && width !== void 0) cls = patchClassNames(cls, { width });
-			if (fixedValue(cls, "height") === void 0 && height !== void 0) cls = patchClassNames(cls, { height });
+			if (readProperty(cls, "width") === void 0 && width !== void 0) cls = patchClassNames(cls, { width });
+			if (readProperty(cls, "height") === void 0 && height !== void 0) cls = patchClassNames(cls, { height });
+			const blend = readProperty(rootClass, "mix-blend-mode");
+			const inheritedBlend = BLEND_MODES.find((mode) => mode === blend);
+			if (inheritedBlend && readProperty(cls, "mix-blend-mode") === void 0) cls = patchClassNames(cls, { "mix-blend-mode": inheritedBlend });
 			const sized = (0, import_react.cloneElement)(resolved, { className: patchClassNames(rootClass, {
 				"position-type": "relative",
 				left: null,
 				top: null,
+				right: null,
+				bottom: null,
+				...inheritedBlend ? { "mix-blend-mode": null } : {},
 				...width !== void 0 ? { width: "full" } : {},
 				...height !== void 0 ? { height: "full" } : {}
 			}) });
@@ -28083,26 +28426,27 @@ function applyInstanceOperation(parsed, op, catalog) {
 				...op.styles
 			};
 			if (op.props) {
-				if (Object.keys(op.props).some((k) => ![
+				const allowed = [
 					"hidden",
 					"name",
 					"component",
 					"values",
 					"variant"
-				].includes(k) && op.props[k] !== void 0)) throw new Error("实例内部只支持属性覆盖；结构和路径请编辑主组件。");
-				patch.props = {
-					...patch.props,
-					...Object.fromEntries(Object.entries(op.props).filter(([k, v]) => [
-						"hidden",
-						"name",
-						"component",
-						"values",
-						"variant"
-					].includes(k) && v !== void 0))
-				};
+				];
+				if (Object.keys(op.props).some((key) => !allowed.includes(key))) throw new Error("实例内部只支持属性覆盖；结构和路径请编辑主组件。");
+				const props = { ...patch.props };
+				if (op.props.component && op.props.component !== (resolved.nodes.get(op.id)?.element.props).component) {
+					delete props.values;
+					delete props.variant;
+					for (const target of Object.keys(overrides)) if (target.startsWith(`${origin.target}/`)) delete overrides[target];
+				}
+				for (const [key, value] of Object.entries(op.props)) if (value === void 0) delete props[key];
+				else props[key] = value;
+				patch.props = Object.keys(props).length ? props : void 0;
 			}
 		} else throw new Error("实例内部结构由主组件定义；请编辑主组件或插槽内容。");
-		overrides[origin.target] = patch;
+		if (patch.styles || patch.props || patch.text !== void 0) overrides[origin.target] = patch;
+		else delete overrides[origin.target];
 		return applyPageOperation(parsed, {
 			type: "set",
 			pageId: op.pageId,
@@ -28150,7 +28494,8 @@ function applyInstanceOperation(parsed, op, catalog) {
 				"height",
 				"rotate",
 				"flex-size",
-				"self"
+				"self",
+				"mix-blend-mode"
 			]), own = {}, inner = {};
 			for (const [key, value] of Object.entries(op.styles)) (placement.has(key) ? own : inner)[key] = value;
 			const ip = instance.element.props;
@@ -28426,11 +28771,408 @@ var DocumentSession = class DocumentSession {
 		return new DocumentSession(files, this.rev + 1, past, future);
 	}
 };
+// ../document/src/query.ts
+function computeWorldBox(nodes, node) {
+	let x = 0;
+	let y = 0;
+	let current = node;
+	while (current && current.kind !== "Page") {
+		if (current.position !== "absolute") return void 0;
+		const className = current.element.props.className ?? "";
+		const left = fixedValue(className, "left");
+		const top = fixedValue(className, "top");
+		if (left === void 0 || top === void 0) return void 0;
+		x += left;
+		y += top;
+		current = current.parentId ? nodes.get(current.parentId) : void 0;
+	}
+	const ownClass = node.element.props.className ?? "";
+	const width = fixedValue(ownClass, "width");
+	const height = fixedValue(ownClass, "height");
+	return {
+		x,
+		y,
+		...width === void 0 ? {} : { w: width },
+		...height === void 0 ? {} : { h: height }
+	};
+}
+function ancestorIds(nodes, node) {
+	const chain = [];
+	let current = node.parentId ? nodes.get(node.parentId) : void 0;
+	while (current) {
+		chain.unshift(current.id);
+		current = current.parentId ? nodes.get(current.parentId) : void 0;
+	}
+	return chain;
+}
+function matchesClassFilter(nodeClassName, query) {
+	const required = query.trim().split(/\s+/).filter(Boolean);
+	if (!required.length) return true;
+	const parsed = parseClassNames(nodeClassName);
+	const rawSet = new Set(parsed.map((t) => t.raw));
+	return required.every((term) => {
+		if (rawSet.has(term)) return true;
+		if (term.startsWith("--rea-ds-")) return parsed.some((t) => t.raw.includes(`var(${term})`));
+		return false;
+	});
+}
+function summarizeNode(pageId, pageName, nodes, node) {
+	const props = node.element.props;
+	const box = computeWorldBox(nodes, node);
+	const text = node.kind === "Text" ? textContent(node.element.props.children) : void 0;
+	const component = typeof props.component === "string" ? props.component : void 0;
+	const rawValues = props.values;
+	const values = rawValues && typeof rawValues === "object" && !Array.isArray(rawValues) ? Object.fromEntries(Object.entries(rawValues).map(([k, v]) => [k, String(v)])) : void 0;
+	const className = node.element.props.className ?? "";
+	return {
+		pageId,
+		pageName,
+		id: node.id,
+		kind: node.kind,
+		name: node.name,
+		parent: node.parentId,
+		ancestors: ancestorIds(nodes, node),
+		...box ? { box } : { flow: true },
+		...text !== void 0 ? { text } : {},
+		...component ? { component } : {},
+		...values ? { values } : {},
+		...node.hidden ? { hidden: true } : {},
+		...node.locked ? { locked: true } : {},
+		className
+	};
+}
+function queryNodes(session, filter = {}) {
+	const limit = Math.min(Math.max(1, filter.limit ?? 100), 500);
+	const pages = [];
+	if (filter.pageId) {
+		const page = session.pages.get(filter.pageId);
+		if (!page) throw new Error(`页面不存在：${filter.pageId}`);
+		pages.push(page);
+	} else for (const entry of session.manifest.pages) {
+		const page = session.pages.get(entry.id);
+		if (page) pages.push(page);
+	}
+	const nameTerm = filter.name?.trim().toLocaleLowerCase();
+	const results = [];
+	for (const parsed of pages) for (const node of parsed.page.nodes.values()) {
+		if (filter.designId && node.id !== filter.designId) continue;
+		if (filter.kind && node.kind !== filter.kind) continue;
+		if (filter.parentId !== void 0 && node.parentId !== filter.parentId) continue;
+		if (nameTerm && !node.name.toLocaleLowerCase().includes(nameTerm)) continue;
+		if (filter.component) {
+			if (node.element.props.component !== filter.component) continue;
+		}
+		if (filter.className && !matchesClassFilter(node.element.props.className ?? "", filter.className)) continue;
+		results.push(summarizeNode(parsed.page.id, parsed.page.name, parsed.page.nodes, node));
+		if (results.length >= limit) return results;
+	}
+	return results;
+}
+function locateNodePage(session, id, pageId) {
+	if (pageId) {
+		const parsed = session.pages.get(pageId);
+		if (!parsed) throw new Error(`页面不存在：${pageId}`);
+		if (!parsed.page.nodes.has(id)) throw new Error(`节点不存在（页面 ${pageId}）：${id}`);
+		return parsed;
+	}
+	const matches = [];
+	for (const entry of session.manifest.pages) {
+		const parsed = session.pages.get(entry.id);
+		if (parsed?.page.nodes.has(id)) matches.push(parsed);
+	}
+	if (!matches.length) throw new Error(`节点不存在：${id}`);
+	if (matches.length > 1) throw new Error(`节点 ${id} 出现在多个页面（${matches.map((m) => m.page.id).join("、")}），请指定 pageId。`);
+	return matches[0];
+}
+function getNodeSource(session, id, pageId) {
+	const parsed = locateNodePage(session, id, pageId);
+	const node = parsed.page.nodes.get(id);
+	const syntax = parsed.syntax.get(id);
+	if (!syntax || syntax.start == null || syntax.end == null) throw new Error(`节点 ${id} 属于实例派生节点，请读取所属实例或主组件定义。`);
+	const box = computeWorldBox(parsed.page.nodes, node);
+	const ancestors = ancestorIds(parsed.page.nodes, node).map((aid) => {
+		const item = parsed.page.nodes.get(aid);
+		return {
+			id: item.id,
+			kind: item.kind,
+			name: item.name
+		};
+	});
+	return {
+		pageId: parsed.page.id,
+		pageFile: parsed.path,
+		id: node.id,
+		kind: node.kind,
+		name: node.name,
+		parent: node.parentId,
+		ancestors,
+		...box ? { box } : { flow: true },
+		className: node.element.props.className ?? "",
+		source: parsed.code.slice(syntax.start, syntax.end)
+	};
+}
+// ../document/src/operations.ts
+var STANDALONE_UTILITY_GROUPS = [
+	[
+		"block",
+		"inline-block",
+		"inline",
+		"flex",
+		"inline-flex",
+		"grid",
+		"inline-grid",
+		"hidden"
+	],
+	[
+		"flex-row",
+		"flex-row-reverse",
+		"flex-col",
+		"flex-col-reverse"
+	],
+	[
+		"flex-wrap",
+		"flex-nowrap",
+		"flex-wrap-reverse"
+	],
+	[
+		"overflow-visible",
+		"overflow-hidden",
+		"overflow-clip",
+		"overflow-scroll",
+		"overflow-auto"
+	]
+];
+var UTILITY_PREFIX_GROUPS = [
+	"items-",
+	"justify-",
+	"content-",
+	"self-",
+	"gap-",
+	"gap-x-",
+	"gap-y-",
+	"p-",
+	"px-",
+	"py-",
+	"pt-",
+	"pr-",
+	"pb-",
+	"pl-",
+	"m-",
+	"mx-",
+	"my-",
+	"mt-",
+	"mr-",
+	"mb-",
+	"ml-"
+];
+function tokenGroupSignature(token) {
+	const sigs = [];
+	for (const [key, def] of Object.entries(PROPERTY_GROUPS)) if (def.matches(token)) sigs.push(`pg:${key}`);
+	const fullCore = (token.negative ? "-" : "") + token.utility + (token.value !== void 0 ? `-${token.value}` : "");
+	for (let i = 0; i < STANDALONE_UTILITY_GROUPS.length; i++) if (STANDALONE_UTILITY_GROUPS[i].includes(fullCore)) sigs.push(`sa:${i}`);
+	for (const prefix of UTILITY_PREFIX_GROUPS) if (fullCore.startsWith(prefix)) sigs.push(`up:${prefix}`);
+	return sigs;
+}
+function sameVariants(a, b) {
+	return a.variants.length === b.variants.length && a.variants.every((v, i) => v === b.variants[i]);
+}
+/**
+* Merge incoming Tailwind classes into an existing `className`, replacing conflicting utilities
+* with identical variants while preserving unrelated variants (such as `hover:...`).
+*/
+function mergeTailwindClasses(existingClassName, patchClasses, removeClasses) {
+	const diagnostics = [];
+	const removeSet = new Set((removeClasses ?? []).flatMap((item) => splitClassNames(item)));
+	let tokens = parseClassNames(existingClassName).filter((tok) => !removeSet.has(tok.raw));
+	if (patchClasses?.trim()) {
+		const filtered = filterCandidates(splitClassNames(patchClasses));
+		diagnostics.push(...filtered.diagnostics);
+		for (const raw of filtered.candidates) {
+			const [inc] = parseClassNames(raw);
+			if (!inc) continue;
+			const sigs = tokenGroupSignature(inc);
+			const matchIndices = [];
+			tokens.forEach((existingTok, idx) => {
+				if (!sameVariants(existingTok, inc)) return;
+				if (existingTok.raw === inc.raw) {
+					matchIndices.push(idx);
+					return;
+				}
+				if (sigs.length > 0) {
+					const existingSigs = tokenGroupSignature(existingTok);
+					if (sigs.some((s) => existingSigs.includes(s))) matchIndices.push(idx);
+				}
+			});
+			if (matchIndices.length > 0) {
+				const first = matchIndices[0];
+				const removeIdx = new Set(matchIndices.slice(1));
+				const next = [];
+				tokens.forEach((tok, idx) => {
+					if (idx === first) next.push(inc);
+					else if (!removeIdx.has(idx)) next.push(tok);
+				});
+				tokens = next;
+			} else tokens.push(inc);
+		}
+	}
+	return {
+		className: tokens.map((t) => t.raw).join(" "),
+		diagnostics
+	};
+}
+function applyNodeOperations(session, request) {
+	if (!request.ops.length) throw new Error("操作列表不能为空。");
+	const label = request.label?.trim() || "MCP 编辑设计";
+	let working = session;
+	const compiledOps = [];
+	const diagnostics = [];
+	for (const item of request.ops) if (item.op === "patch_node") {
+		const parsed = locateNodePage(working, item.id, item.pageId);
+		const node = parsed.page.nodes.get(item.id);
+		const stepOps = [];
+		const props = { ...item.props ?? {} };
+		if (item.name !== void 0) props.name = item.name;
+		if (item.hidden !== void 0) props.hidden = item.hidden;
+		if (item.locked !== void 0) props.locked = item.locked;
+		let nextClassName = item.className !== void 0 ? (() => {
+			const filtered = filterCandidates(splitClassNames(item.className));
+			diagnostics.push(...filtered.diagnostics);
+			return filtered.candidates.join(" ");
+		})() : void 0;
+		if (item.patchClasses !== void 0 || item.removeClasses && item.removeClasses.length > 0) {
+			const merged = mergeTailwindClasses(nextClassName ?? (typeof props.className === "string" ? props.className : node.element.props.className ?? ""), item.patchClasses, item.removeClasses);
+			diagnostics.push(...merged.diagnostics);
+			nextClassName = merged.className;
+		}
+		if (nextClassName !== void 0) props.className = nextClassName;
+		if (Object.keys(props).length > 0 || item.styles) stepOps.push({
+			type: "set",
+			pageId: parsed.page.id,
+			id: item.id,
+			...Object.keys(props).length > 0 ? { props } : {},
+			...item.styles ? { styles: item.styles } : {}
+		});
+		if (item.text !== void 0) stepOps.push({
+			type: "text",
+			pageId: parsed.page.id,
+			id: item.id,
+			text: item.text
+		});
+		if (!stepOps.length) throw new Error(`patch_node(${item.id}) 至少需要指定一个修改字段。`);
+		working = working.commit({
+			label,
+			ops: stepOps
+		});
+		compiledOps.push(...stepOps);
+	} else if (item.op === "insert_subtree") {
+		const pageId = item.pageId ?? (item.parentId ? locateNodePage(working, item.parentId).page.id : working.manifest.pages[0]?.id);
+		if (!pageId) throw new Error("无法确定目标页面。");
+		const parsedBefore = working.pages.get(pageId);
+		if (!parsedBefore) throw new Error(`页面不存在：${pageId}`);
+		const parentId = item.parentId ?? parsedBefore.source.props.designId;
+		const beforeChildren = parsedBefore.page.nodes.get(parentId)?.children ?? [];
+		const insertOp = {
+			type: "insert",
+			pageId,
+			parentId: item.parentId ?? null,
+			fragment: item.fragment
+		};
+		working = working.commit({
+			label,
+			ops: [insertOp]
+		});
+		compiledOps.push(insertOp);
+		if (item.index !== void 0) {
+			const afterChildren = [...working.pages.get(pageId).page.nodes.get(parentId)?.children ?? []];
+			const insertedIds = afterChildren.filter((cid) => !beforeChildren.includes(cid));
+			if (insertedIds.length > 0) {
+				const remaining = afterChildren.filter((cid) => !insertedIds.includes(cid));
+				const clamped = Math.max(0, Math.min(item.index, remaining.length));
+				const ordered = [
+					...remaining.slice(0, clamped),
+					...insertedIds,
+					...remaining.slice(clamped)
+				];
+				if (ordered.some((cid, idx) => cid !== afterChildren[idx])) {
+					const reorderOp = {
+						type: "reorderChildren",
+						pageId,
+						id: parentId,
+						ids: ordered
+					};
+					working = working.commit({
+						label,
+						ops: [reorderOp]
+					});
+					compiledOps.push(reorderOp);
+				}
+			}
+		}
+	} else if (item.op === "replace_subtree") {
+		const op = {
+			type: "replace",
+			pageId: locateNodePage(working, item.id, item.pageId).page.id,
+			id: item.id,
+			fragment: item.fragment
+		};
+		working = working.commit({
+			label,
+			ops: [op]
+		});
+		compiledOps.push(op);
+	} else if (item.op === "delete_node") {
+		const op = {
+			type: "delete",
+			pageId: locateNodePage(working, item.id, item.pageId).page.id,
+			id: item.id
+		};
+		working = working.commit({
+			label,
+			ops: [op]
+		});
+		compiledOps.push(op);
+	} else if (item.op === "move_node") {
+		const parsed = locateNodePage(working, item.id, item.pageId);
+		const node = parsed.page.nodes.get(item.id);
+		const targetParentId = item.parentId === void 0 ? node.parentId : item.parentId;
+		const resolvedParent = targetParentId ?? parsed.source.props.designId;
+		const targetChildren = parsed.page.nodes.get(resolvedParent)?.children ?? [];
+		const fallbackIndex = targetParentId === node.parentId ? Math.max(0, targetChildren.indexOf(item.id)) : targetChildren.length;
+		const patch = item.styles ? { ...item.styles } : void 0;
+		const op = {
+			type: "move",
+			pageId: parsed.page.id,
+			id: item.id,
+			parentId: targetParentId,
+			index: item.index ?? fallbackIndex,
+			...patch ? { patch } : {}
+		};
+		working = working.commit({
+			label,
+			ops: [op]
+		});
+		compiledOps.push(op);
+	}
+	const transaction = {
+		label,
+		ops: compiledOps
+	};
+	const finalSession = session.commit(transaction);
+	return {
+		session: finalSession,
+		transaction,
+		diagnostics,
+		changedFiles: Object.keys({
+			...session.files,
+			...finalSession.files
+		}).filter((path) => session.files[path] !== finalSession.files[path]).sort()
+	};
+}
 // ../../node_modules/.pnpm/fflate@0.8.3/node_modules/fflate/esm/index.mjs
-var require$2 = createRequire$1("/");
+var require$3 = createRequire$1("/");
 var _a;
 try {
-	_a = require$2("worker_threads"), _a.Worker, _a.isMarkedAsUntransferable;
+	_a = require$3("worker_threads"), _a.Worker, _a.isMarkedAsUntransferable;
 } catch (e) {}
 var u8 = Uint8Array;
 var u16 = Uint16Array;
@@ -29513,6 +30255,7 @@ function readReaui(bytes) {
 		warnings
 	};
 }
+({ ...FONT_MIME });
 // src/files.ts
 var SKIP_DIRS = /* @__PURE__ */ new Set([
 	"node_modules",
@@ -29810,7 +30553,7 @@ async function runInit(args) {
 	return 0;
 }
 // src/commands/mcp.ts
-var require$1 = createRequire(import.meta.url);
+var require$2 = createRequire(import.meta.url);
 /**
 * 找到已安装的 @xtcel/reaui-mcp 入口。
 * 覆盖三种布局：源码态（src/commands）、构建态（dist）、npm 安装态（node_modules/@xtcel）。
@@ -29819,7 +30562,7 @@ function localMcpBin() {
 	const here = path.dirname(fileURLToPath(import.meta.url));
 	const candidates = [path.resolve(here, "../../../reaui-mcp/bin/reaui-mcp.mjs"), path.resolve(here, "../../reaui-mcp/bin/reaui-mcp.mjs")];
 	try {
-		const manifest = require$1.resolve("@xtcel/reaui-mcp/package.json");
+		const manifest = require$2.resolve("@xtcel/reaui-mcp/package.json");
 		candidates.push(path.join(path.dirname(manifest), "bin", "reaui-mcp.mjs"));
 	} catch {}
 	return candidates.find((candidate) => existsSync(candidate));
@@ -29853,7 +30596,8 @@ var MIME = {
 	jpeg: "image/jpeg",
 	gif: "image/gif",
 	webp: "image/webp",
-	svg: "image/svg+xml"
+	svg: "image/svg+xml",
+	...FONT_MIME
 };
 function safeName(name) {
 	return name.trim().replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").slice(0, 120) || "design";
@@ -50293,8 +51037,8 @@ var require_react_dom_server_node_development = /* @__PURE__ */ __commonJSMin(((
 		exports.version = "19.3.1";
 	})();
 }));
-// ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/server.node.js
-var require_server_node = /* @__PURE__ */ __commonJSMin(((exports) => {
+// ../renderer-dom/src/svgPaint.ts
+var import_server_node = (/* @__PURE__ */ __commonJSMin(((exports) => {
 	var l;
 	var s;
 	if (process.env.NODE_ENV === "production") {
@@ -50311,7 +51055,50 @@ var require_server_node = /* @__PURE__ */ __commonJSMin(((exports) => {
 	exports.renderToReadableStream = s.renderToReadableStream;
 	exports.resumeToPipeableStream = s.resumeToPipeableStream;
 	exports.resume = s.resume;
-}));
+})))();
+function svgGradient(gradient, box, size) {
+	const origin = `translate(${box.x} ${box.y})`;
+	const gradientUnits = "userSpaceOnUse";
+	if (gradient.kind === "radial") return {
+		tag: "radialGradient",
+		attrs: {
+			gradientUnits,
+			gradientTransform: `${origin} scale(${box.width} ${box.height})`,
+			cx: .5,
+			cy: .5,
+			r: Math.SQRT1_2
+		}
+	};
+	const radians = gradient.angle * Math.PI / 180;
+	const x = Math.sin(radians), y = -Math.cos(radians);
+	const half = (Math.abs(size.width * x) + Math.abs(size.height * y)) / 2;
+	return {
+		tag: "linearGradient",
+		attrs: {
+			gradientUnits,
+			gradientTransform: `${origin} scale(${box.width / size.width} ${box.height / size.height})`,
+			x1: size.width / 2 - x * half,
+			y1: size.height / 2 - y * half,
+			x2: size.width / 2 + x * half,
+			y2: size.height / 2 + y * half
+		}
+	};
+}
+function svgImagePattern(box, size, fit) {
+	return {
+		pattern: {
+			...box,
+			patternUnits: "userSpaceOnUse",
+			viewBox: `0 0 ${size.width} ${size.height}`,
+			preserveAspectRatio: "none"
+		},
+		image: {
+			width: size.width,
+			height: size.height,
+			preserveAspectRatio: fit === "contain" ? "xMidYMid meet" : fit === "100%_100%" ? "none" : "xMidYMid slice"
+		}
+	};
+}
 // ../../node_modules/.pnpm/react@19.3.1/node_modules/react/cjs/react-jsx-runtime.production.js
 /**
 * @license React
@@ -50557,14 +51344,62 @@ var require_react_jsx_runtime_development = /* @__PURE__ */ __commonJSMin(((expo
 		};
 	})();
 }));
-// ../../node_modules/.pnpm/react@19.3.1/node_modules/react/jsx-runtime.js
-var require_jsx_runtime = /* @__PURE__ */ __commonJSMin(((exports, module) => {
+// ../renderer-dom/src/render.tsx
+var import_jsx_runtime = (/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	if (process.env.NODE_ENV === "production") module.exports = require_react_jsx_runtime_production();
 	else module.exports = require_react_jsx_runtime_development();
-}));
-// ../renderer-dom/src/render.tsx
-var import_server_node = require_server_node();
-var import_jsx_runtime = require_jsx_runtime();
+})))();
+function ShapePaint({ id, gradient, image, fit, fallbackSize }) {
+	const definitions = (0, import_react.useRef)(null);
+	const [measured, setMeasured] = (0, import_react.useState)();
+	(0, import_react.useLayoutEffect)(() => {
+		const shape = definitions.current?.ownerSVGElement;
+		if (!shape) return;
+		const observer = new ResizeObserver(([entry]) => {
+			const { width, height } = entry.contentRect;
+			if (width > 0 && height > 0) setMeasured((previous) => previous?.width === width && previous.height === height ? previous : {
+				width,
+				height
+			});
+		});
+		observer.observe(shape);
+		return () => observer.disconnect();
+	}, []);
+	const box = {
+		x: 0,
+		y: 0,
+		width: 100,
+		height: 100
+	};
+	const size = measured ?? fallbackSize;
+	if (gradient) {
+		const { tag: GradientTag, attrs } = svgGradient(gradient, box, size);
+		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("defs", {
+			ref: definitions,
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GradientTag, {
+				id,
+				...attrs,
+				children: gradient.stops.map((stop, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("stop", {
+					offset: `${stop.position}%`,
+					stopColor: stop.hex,
+					stopOpacity: stop.opacity / 100
+				}, index))
+			})
+		});
+	}
+	const pattern = svgImagePattern(box, size, fit);
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("defs", {
+		ref: definitions,
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("pattern", {
+			id,
+			...pattern.pattern,
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("image", {
+				...pattern.image,
+				href: image
+			})
+		})
+	});
+}
 /** Render only the parsed element tree; previews patch className without touching source. */
 function PageRenderer({ page, selectedId, onSelect, interactive = true, preview, editingId, duplicatePreview, draft, assetUrls = {}, zoom = 1, pathPreview }) {
 	function render(child, inheritedLocked = false, original = false, allowDuplicate = true) {
@@ -50633,8 +51468,18 @@ function PageRenderer({ page, selectedId, onSelect, interactive = true, preview,
 				x2: (vector.x2 ?? 100) * width / 100,
 				y2: (vector.y2 ?? 50) * height / 100
 			} : vector), marker = `arrow-${renderId.replace(/[^a-z0-9-]/gi, "-")}`, stroke = readProperty(className, "stroke");
+			const paint = kind === "Polygon" || kind === "Star" ? readProperty(className, "background-image") : void 0;
+			const gradient = typeof paint === "string" ? parseGradient(paint) : void 0;
+			const image = typeof paint === "string" ? imagePaintPath(paint) : void 0;
+			const paintId = `paint-${renderId.replaceAll("-", "_").replaceAll("/", "-")}`;
+			const fit = readProperty(className, "background-size");
+			const paintStyle = gradient || image ? {
+				...style,
+				backgroundImage: "none"
+			} : common.style;
 			return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
 				...common,
+				style: paintStyle,
 				role: "img",
 				"aria-label": props.name ?? props.designId,
 				viewBox: kind === "Vector" ? vector.viewBox : kind === "Line" ? `0 0 ${width} ${height}` : "0 0 100 100",
@@ -50642,6 +51487,16 @@ function PageRenderer({ page, selectedId, onSelect, interactive = true, preview,
 				overflow: "visible",
 				pointerEvents: "none",
 				children: [
+					(gradient || image) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShapePaint, {
+						id: paintId,
+						gradient,
+						image: image ? assetUrls[image] : void 0,
+						fit: typeof fit === "string" ? fit : void 0,
+						fallbackSize: {
+							width,
+							height
+						}
+					}),
 					(vector.startArrow || vector.endArrow) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("defs", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("marker", {
 						id: marker,
 						viewBox: "0 0 10 10",
@@ -50659,6 +51514,7 @@ function PageRenderer({ page, selectedId, onSelect, interactive = true, preview,
 					}) }),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
 						d,
+						fill: gradient || image ? `url(#${paintId})` : void 0,
 						vectorEffect: "non-scaling-stroke",
 						pointerEvents: locked ? "none" : "visiblePainted",
 						markerStart: vector.startArrow ? `url(#${marker})` : void 0,
@@ -50710,6 +51566,169 @@ function artboardsOf(page) {
 		...DEFAULT_ARTBOARD,
 		fallback: true
 	}];
+}
+// src/preview/fonts.ts
+var require$1 = createRequire(import.meta.url);
+var FONT_SPECS = {
+	Inter: {
+		family: "Inter",
+		pkgCss: ["@fontsource-variable/inter/wght.css", "@fontsource-variable/inter/wght-italic.css"],
+		aliases: [[/font-family:\s*['"]?Inter Variable['"]?(?=\s*[;}])/g, "font-family:'Inter'"]]
+	},
+	"Plus Jakarta Sans": {
+		family: "Plus Jakarta Sans",
+		pkgCss: ["@fontsource-variable/plus-jakarta-sans/wght.css", "@fontsource-variable/plus-jakarta-sans/wght-italic.css"],
+		aliases: [[/font-family:\s*['"]?Plus Jakarta Sans Variable['"]?(?=\s*[;}])/g, "font-family:'Plus Jakarta Sans'"]]
+	},
+	"Space Grotesk": {
+		family: "Space Grotesk",
+		pkgCss: ["@fontsource-variable/space-grotesk/wght.css"],
+		aliases: [[/font-family:\s*['"]?Space Grotesk Variable['"]?(?=\s*[;}])/g, "font-family:'Space Grotesk'"]]
+	},
+	Newsreader: {
+		family: "Newsreader",
+		pkgCss: ["@fontsource-variable/newsreader/wght.css", "@fontsource-variable/newsreader/wght-italic.css"],
+		aliases: [[/font-family:\s*['"]?Newsreader Variable['"]?(?=\s*[;}])/g, "font-family:'Newsreader'"]]
+	},
+	"JetBrains Mono": {
+		family: "JetBrains Mono",
+		pkgCss: ["@fontsource-variable/jetbrains-mono/wght.css", "@fontsource-variable/jetbrains-mono/wght-italic.css"],
+		aliases: [[/font-family:\s*['"]?JetBrains Mono Variable['"]?(?=\s*[;}])/g, "font-family:'JetBrains Mono'"]]
+	},
+	"Noto Sans SC": {
+		family: "Noto Sans SC",
+		pkgCss: ["@fontsource-variable/noto-sans-sc/wght.css"],
+		aliases: [[/font-family:\s*['"]?Noto Sans SC Variable['"]?(?=\s*[;}])/g, "font-family:'Noto Sans SC'"]]
+	},
+	"Noto Serif SC": {
+		family: "Noto Serif SC",
+		pkgCss: ["@fontsource-variable/noto-serif-sc/wght.css"],
+		aliases: [[/font-family:\s*['"]?Noto Serif SC Variable['"]?(?=\s*[;}])/g, "font-family:'Noto Serif SC'"]]
+	},
+	"Smiley Sans": {
+		family: "Smiley Sans",
+		pkgCss: ["@chinese-fonts/dyh/dist/SmileySans-Oblique/result.css"],
+		aliases: [[/font-family:\s*['"]?Smiley Sans Oblique['"]?(?=\s*[;}])/g, "font-family:'Smiley Sans'"], [/local\(\s*["']?Smiley Sans Oblique["']?\s*\)\s*,\s*/g, ""]]
+	}
+};
+function parseUnicodeRanges(rangeHeader) {
+	const ranges = [];
+	for (const raw of rangeHeader.split(",")) {
+		const token = raw.trim().toUpperCase();
+		if (!token.startsWith("U+")) continue;
+		const body = token.slice(2);
+		if (body.includes("-")) {
+			const [startHex, endHex] = body.split("-", 2);
+			const start = Number.parseInt(startHex, 16);
+			const end = Number.parseInt(endHex, 16);
+			if (Number.isFinite(start) && Number.isFinite(end) && start <= end) ranges.push([start, end]);
+		} else if (body.includes("?")) {
+			const start = Number.parseInt(body.replaceAll("?", "0"), 16);
+			const end = Number.parseInt(body.replaceAll("?", "F"), 16);
+			if (Number.isFinite(start) && Number.isFinite(end) && start <= end) ranges.push([start, end]);
+		} else {
+			const point = Number.parseInt(body, 16);
+			if (Number.isFinite(point)) ranges.push([point, point]);
+		}
+	}
+	return ranges;
+}
+function matchesUnicodeRange(rangeHeader, codePoints) {
+	const header = rangeHeader?.trim() ?? "";
+	if (!header) return codePoints.size > 0;
+	if (!codePoints.size) return false;
+	const ranges = parseUnicodeRanges(header);
+	if (!ranges.length) return false;
+	for (const point of codePoints) for (const [start, end] of ranges) if (point >= start && point <= end) return true;
+	return false;
+}
+function resolveCssFile(specifier) {
+	try {
+		return require$1.resolve(specifier);
+	} catch {
+		const here = path.dirname(fileURLToPath(import.meta.url));
+		return [
+			path.resolve(here, "../../../../apps/web/node_modules", specifier),
+			path.resolve(here, "../../../apps/web/node_modules", specifier),
+			path.resolve(process.cwd(), "apps/web/node_modules", specifier),
+			path.resolve(process.cwd(), "node_modules", specifier)
+		].find((p) => existsSync(p)) ?? null;
+	}
+}
+function collectUsedBuiltinFamilies(session, compiledCss) {
+	const families = /* @__PURE__ */ new Set(["Inter", "Noto Sans SC"]);
+	const codePoints = /* @__PURE__ */ new Set();
+	if (session.system?.tokens.typography.family) {
+		for (const f of parseFontStack(session.system.tokens.typography.family)) if (BUILTIN_FONT_FAMILIES.has(f)) families.add(f);
+	}
+	if (/font-serif/.test(compiledCss)) {
+		families.add("Newsreader");
+		families.add("Noto Serif SC");
+	}
+	if (/font-mono/.test(compiledCss)) families.add("JetBrains Mono");
+	for (const match of compiledCss.matchAll(/font-family\s*:\s*([^;}{]+)/gi)) for (const f of parseFontStack(match[1])) if (BUILTIN_FONT_FAMILIES.has(f)) families.add(f);
+	for (const parsed of session.pages.values()) for (const node of parsed.page.nodes.values()) {
+		const children = node.element.props.children;
+		if (typeof children === "string") for (const ch of children) {
+			const cp = ch.codePointAt(0);
+			if (cp !== void 0) codePoints.add(cp);
+		}
+		const cls = node.element.props.className ?? "";
+		for (const fam of BUILTIN_FONT_FAMILIES) if (cls.includes(fam) || cls.includes(fam.replaceAll(" ", "_"))) families.add(fam);
+	}
+	return {
+		families,
+		codePoints
+	};
+}
+/**
+* Resolve matching `@font-face` blocks from installed built-in open-source fonts, sliced by
+* the document's actual Unicode code points so output stays compact and offline-safe.
+*/
+async function resolveBuiltinFontsCss(session, compiledCss, mode = "data") {
+	const { families, codePoints } = collectUsedBuiltinFamilies(session, compiledCss);
+	if (!codePoints.size) return "";
+	const blocks = [];
+	for (const family of families) {
+		const spec = FONT_SPECS[family];
+		if (!spec) continue;
+		for (const cssSpec of spec.pkgCss) {
+			const cssPath = resolveCssFile(cssSpec);
+			if (!cssPath) continue;
+			let rawCss;
+			try {
+				rawCss = await readFile(cssPath, "utf8");
+			} catch {
+				continue;
+			}
+			for (const [pattern, replacement] of spec.aliases) rawCss = rawCss.replace(pattern, replacement);
+			const cssDir = path.dirname(cssPath);
+			for (const match of rawCss.matchAll(/@font-face\s*\{[\s\S]*?\}/gi)) {
+				const block = match[0];
+				if (!matchesUnicodeRange(block.match(/unicode-range\s*:\s*([^;]+);/i)?.[1], codePoints)) continue;
+				let rewritten = block;
+				const urls = [...block.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]+))\s*\)/gi)];
+				let resolvedAny = false;
+				for (const u of urls) {
+					const rawUrl = (u[1] ?? u[2] ?? u[3] ?? "").trim();
+					if (!rawUrl || rawUrl.startsWith("data:")) continue;
+					const absFont = path.resolve(cssDir, rawUrl.split("?")[0].split("#")[0]);
+					if (!existsSync(absFont)) continue;
+					try {
+						if (mode === "file") rewritten = rewritten.replace(u[0], `url("${pathToFileURL(absFont).href}")`);
+						else {
+							const data = await readFile(absFont);
+							const mime = absFont.endsWith(".woff2") ? "font/woff2" : absFont.endsWith(".woff") ? "font/woff" : "application/octet-stream";
+							rewritten = rewritten.replace(u[0], `url("data:${mime};base64,${data.toString("base64")}")`);
+						}
+						resolvedAny = true;
+					} catch {}
+				}
+				if (resolvedAny) blocks.push(rewritten);
+			}
+		}
+	}
+	return blocks.join("\n");
 }
 // src/preview/html.ts
 var ESCAPES = {
@@ -50781,9 +51800,28 @@ async function runPreview(args) {
 	const loaded = await loadDocument(target);
 	const session = openSession(loaded.files);
 	const compiler = new TailwindCompiler();
-	const classNames = ["rounded-full"];
+	const classNames = ["rounded-full", "max-w-none"];
 	for (const parsed of session.pages.values()) for (const node of parsed.page.nodes.values()) if (node.element.props.className) classNames.push(node.element.props.className);
 	const { css, diagnostics } = await compiler.build(classNames);
+	const mimeTypes = {
+		png: "image/png",
+		jpg: "image/jpeg",
+		jpeg: "image/jpeg",
+		gif: "image/gif",
+		webp: "image/webp",
+		svg: "image/svg+xml",
+		...FONT_MIME
+	};
+	const assetUrls = Object.fromEntries(loaded.assets.map((asset) => {
+		const extension = asset.path.split(".").at(-1)?.toLowerCase() ?? "";
+		return [asset.path, `data:${mimeTypes[extension] ?? "application/octet-stream"};base64,${Buffer.from(asset.data).toString("base64")}`];
+	}));
+	const assetCss = css.replace(/url\((['"]?)(assets\/[^)'"\s]+)\1\)/g, (_match, _quote, path) => `url("${assetUrls[path] ?? "data:,"}")`);
+	const fontCss = Object.entries(assetUrls).flatMap(([path, url]) => {
+		const font = fontAssetFromPath(path);
+		return font ? [fontFaceCss(font, url)] : [];
+	}).join("\n");
+	const allFontCss = [await resolveBuiltinFontsCss(session, css, "data"), fontCss].filter(Boolean).join("\n");
 	const pages = [];
 	for (const entry of session.manifest.pages) {
 		const parsed = session.pages.get(entry.id);
@@ -50795,7 +51833,8 @@ async function runPreview(args) {
 					board,
 					html: (0, import_server_node.renderToStaticMarkup)((0, import_react.createElement)(PageRenderer, {
 						page,
-						interactive: false
+						interactive: false,
+						assetUrls
 					}))
 				};
 			} catch (error) {
@@ -50812,7 +51851,7 @@ async function runPreview(args) {
 		});
 	}
 	await mkdir(path.dirname(output), { recursive: true });
-	await writeFile(output, previewHtml(session.manifest.name, pages, css, (/* @__PURE__ */ new Date()).toISOString(), session.system ? cssVariables(session.system.tokens, ":root") : ""), "utf8");
+	await writeFile(output, previewHtml(session.manifest.name, pages, `${allFontCss}\n${assetCss}`, (/* @__PURE__ */ new Date()).toISOString(), session.system ? cssVariables(session.system.tokens, ":root") : ""), "utf8");
 	console.log(`已生成预览：${path.relative(process.cwd(), output) || output}`);
 	console.log(`  文档：${session.manifest.name}，页面：${pages.length}，画板：${pages.reduce((sum, page) => sum + page.boards.length, 0)}`);
 	console.log(`  样式：${(css.length / 1024).toFixed(1)} KB${diagnostics.length ? `，${diagnostics.length} 个类未生成 CSS` : ""}`);
@@ -51267,8 +52306,845 @@ async function runRead(args) {
 		return 1;
 	}
 }
+// src/commands/query.ts
+async function runQuery(args) {
+	const target = args.positionals[0] ?? ".";
+	const json = args.flags.has("json");
+	const pageId = value(args, "page");
+	const nodeId = value(args, "node");
+	const wantSource = args.flags.has("source");
+	const kind = value(args, "kind");
+	const name = value(args, "name");
+	const className = value(args, "class");
+	const component = value(args, "component");
+	const parentId = value(args, "parent");
+	const limitRaw = value(args, "limit");
+	const limit = limitRaw === void 0 ? void 0 : Number(limitRaw);
+	try {
+		if (limit !== void 0 && (!Number.isInteger(limit) || limit < 1)) throw new CliError("USAGE_LIMIT", `--limit 需要正整数，收到：${limitRaw}`, target);
+		const loaded = await loadDocument(target);
+		const session = openSession(loaded.files);
+		if (wantSource) {
+			if (!nodeId) throw new CliError("USAGE_NODE", "--source 需要配合 --node <designId> 使用。", target);
+			const node = getNodeSource(session, nodeId, pageId);
+			if (json) console.log(JSON.stringify({
+				ok: true,
+				node,
+				warnings: loaded.warnings
+			}, null, 2));
+			else {
+				console.log(`${node.pageFile} · ${node.id} (${node.kind})`);
+				console.log(node.source);
+			}
+			return 0;
+		}
+		const nodes = queryNodes(session, {
+			pageId,
+			designId: nodeId,
+			kind,
+			name,
+			className,
+			component,
+			parentId,
+			limit
+		});
+		if (json) console.log(JSON.stringify({
+			ok: true,
+			document: {
+				id: session.manifest.id,
+				name: session.manifest.name,
+				version: session.manifest.version
+			},
+			count: nodes.length,
+			nodes,
+			warnings: loaded.warnings
+		}, null, 2));
+		else {
+			console.log(`匹配 ${nodes.length} 个节点：`);
+			for (const n of nodes) console.log(`  [${n.pageId}] ${n.kind} ${n.id}  ${n.name}  ${n.className}`);
+		}
+		return 0;
+	} catch (error) {
+		printErrors([describe(error, target)], json);
+		return 1;
+	}
+}
+// src/commands/edit.ts
+async function readOpsInput(args) {
+	const opsInline = value(args, "ops");
+	const opsFile = value(args, "ops-file");
+	const label = value(args, "label");
+	let rawText;
+	if (opsFile) rawText = await readFile(path.resolve(opsFile), "utf8");
+	else if (opsInline !== void 0) rawText = opsInline.startsWith("@") ? await readFile(path.resolve(opsInline.slice(1)), "utf8") : opsInline;
+	if (!rawText) throw new CliError("USAGE_OPS", "缺少操作定义，请传入 --ops <JSON> 或 --ops-file <文件>。");
+	let parsed;
+	try {
+		parsed = JSON.parse(rawText);
+	} catch (error) {
+		throw new CliError("USAGE_OPS_JSON", `操作 JSON 解析失败：${error instanceof Error ? error.message : String(error)}`);
+	}
+	if (Array.isArray(parsed)) return {
+		label,
+		ops: parsed
+	};
+	if (parsed && typeof parsed === "object" && Array.isArray(parsed.ops)) {
+		const obj = parsed;
+		return {
+			label: label ?? (typeof obj.label === "string" ? obj.label : void 0),
+			ops: obj.ops
+		};
+	}
+	throw new CliError("USAGE_OPS_JSON", "操作 JSON 必须是数组或包含 ops 数组的对象。");
+}
+async function runEdit(args) {
+	const target = args.positionals[0] ?? ".";
+	const json = args.flags.has("json");
+	try {
+		const loaded = await loadDocument(target);
+		if (loaded.kind !== "dir") throw new CliError("USAGE_EDIT", "节点编辑只支持解包后的文档目录，请先运行 reaui unpack。", target);
+		const request = await readOpsInput(args);
+		const result = applyNodeOperations(openSession(loaded.files), request);
+		const root = path.resolve(target);
+		const suffix = `.tmp-${crypto.randomUUID()}`;
+		const backups = /* @__PURE__ */ new Map();
+		const temps = [];
+		try {
+			for (const rel of result.changedFiles) {
+				backups.set(rel, loaded.files[rel]);
+				const abs = path.join(root, rel);
+				const nextContent = result.session.files[rel];
+				if (nextContent !== void 0) {
+					await mkdir(path.dirname(abs), { recursive: true });
+					const temp = abs + suffix;
+					temps.push(temp);
+					await writeFile(temp, nextContent, "utf8");
+					await rename(temp, abs);
+				} else await rm(abs, { force: true });
+			}
+		} catch (error) {
+			for (const [rel, previous] of backups) {
+				const abs = path.join(root, rel);
+				if (previous !== void 0) await writeFile(abs, previous, "utf8").catch(() => {});
+				else await rm(abs, { force: true }).catch(() => {});
+			}
+			throw error;
+		} finally {
+			await Promise.all(temps.map((t) => rm(t, { force: true }).catch(() => {})));
+		}
+		if (json) console.log(JSON.stringify({
+			ok: true,
+			rev: result.session.rev,
+			changedFiles: result.changedFiles,
+			diagnostics: result.diagnostics
+		}, null, 2));
+		else console.log(`已原子更新 ${result.changedFiles.length} 个文件：${result.changedFiles.join("、") || "无变更"}`);
+		return 0;
+	} catch (error) {
+		printErrors([describe(error, target)], json);
+		return 1;
+	}
+}
+require_react_dom();
+// ../renderer-dom/src/layoutAudit.ts
+function parseColor(raw) {
+	const m = raw.trim().match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+	if (!m) return null;
+	let a = 1;
+	if (m[4] !== void 0) a = m[4].endsWith("%") ? Number.parseFloat(m[4]) / 100 : Number.parseFloat(m[4]);
+	return {
+		r: Math.max(0, Math.min(255, Number.parseFloat(m[1]))),
+		g: Math.max(0, Math.min(255, Number.parseFloat(m[2]))),
+		b: Math.max(0, Math.min(255, Number.parseFloat(m[3]))),
+		a: Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1
+	};
+}
+function compositeOver(fg, bg) {
+	const a = fg.a + bg.a * (1 - fg.a);
+	if (a <= 0) return {
+		r: 255,
+		g: 255,
+		b: 255,
+		a: 0
+	};
+	return {
+		r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+		g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+		b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+		a
+	};
+}
+function relativeLuminance(c) {
+	const channel = (v) => {
+		const s = v / 255;
+		return s <= .03928 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
+	};
+	return .2126 * channel(c.r) + .7152 * channel(c.g) + .0722 * channel(c.b);
+}
+function contrastRatio(fg, bg) {
+	const l1 = relativeLuminance(fg);
+	const l2 = relativeLuminance(bg);
+	const lighter = Math.max(l1, l2);
+	const darker = Math.min(l1, l2);
+	return (lighter + .05) / (darker + .05);
+}
+function roundBox(box) {
+	return {
+		x: Math.round(box.x * 10) / 10,
+		y: Math.round(box.y * 10) / 10,
+		width: Math.round(box.width * 10) / 10,
+		height: Math.round(box.height * 10) / 10
+	};
+}
+function isClipped(overflow) {
+	return overflow === "hidden" || overflow === "clip" || overflow === "scroll" || overflow === "auto";
+}
+/**
+* Evaluate five real-DOM layout rules over measured artboard snapshots.
+* Pure & deterministic so Node tests and browser runs share identical logic.
+*/
+function evaluateLayoutAudit(artboards) {
+	const issues = [];
+	for (const board of artboards) {
+		const byId = new Map(board.nodes.map((n) => [n.id, n]));
+		const ancestorChain = (node) => {
+			const chain = [];
+			let cur = node;
+			while (cur) {
+				chain.unshift(cur);
+				cur = cur.parentId ? byId.get(cur.parentId) : void 0;
+			}
+			return chain;
+		};
+		for (const node of board.nodes) {
+			const box = roundBox(node.box);
+			const isBoardRoot = node.id === board.artboardId;
+			if (node.kind !== "Line" && (node.box.width < 1 || node.box.height < 1)) {
+				issues.push({
+					code: "LAYOUT_ZERO_SIZE",
+					severity: "error",
+					pageId: board.pageId,
+					artboardId: board.artboardId,
+					designId: node.id,
+					box,
+					message: `节点 ${node.id} 渲染尺寸塌缩为 ${box.width}×${box.height}px。`,
+					hint: `请为 ${node.id} 补充显式尺寸（如 w-[120px] h-[40px]）或添加 shrink-0 避免被父容器压缩为 0。`
+				});
+				continue;
+			}
+			if (node.kind === "Text") {
+				if (!(node.textOverflow === "ellipsis" || node.webkitLineClamp !== "" && node.webkitLineClamp !== "none" || /\b(truncate|line-clamp-\d+)\b/.test(node.className)) && node.clientWidth > 0 && node.clientHeight > 0) {
+					const overflowW = node.scrollWidth > node.clientWidth + 1;
+					const overflowH = node.scrollHeight > node.clientHeight + 1;
+					if (overflowW || overflowH) issues.push({
+						code: "LAYOUT_TEXT_OVERFLOW",
+						severity: "error",
+						pageId: board.pageId,
+						artboardId: board.artboardId,
+						designId: node.id,
+						box,
+						message: `文本节点 ${node.id} 内容超出可见框（内容 ${Math.ceil(node.scrollWidth)}×${Math.ceil(node.scrollHeight)}px > 容器 ${Math.ceil(node.clientWidth)}×${Math.ceil(node.clientHeight)}px）。`,
+						hint: `建议将 ${node.id} 的 className 调整为 h-auto whitespace-pre-wrap，或放宽尺寸至 w-[${Math.ceil(node.scrollWidth)}px] h-[${Math.ceil(node.scrollHeight)}px]。`
+					});
+				}
+			}
+			if (!isBoardRoot) {
+				const chain = ancestorChain(node).slice(0, -1);
+				const clippedX = chain.some((a) => isClipped(a.overflowX));
+				const clippedY = chain.some((a) => isClipped(a.overflowY));
+				const overLeft = board.box.x - node.box.x;
+				const overTop = board.box.y - node.box.y;
+				const overRight = node.box.x + node.box.width - (board.box.x + board.box.width);
+				const overBottom = node.box.y + node.box.height - (board.box.y + board.box.height);
+				if (!clippedX && (overLeft > 1 || overRight > 1) || !clippedY && (overTop > 1 || overBottom > 1)) {
+					const maxOut = Math.max(overLeft, overTop, overRight, overBottom);
+					issues.push({
+						code: "LAYOUT_OUT_OF_BOUNDS",
+						severity: node.kind === "Text" || maxOut > 8 ? "error" : "warning",
+						pageId: board.pageId,
+						artboardId: board.artboardId,
+						designId: node.id,
+						box,
+						message: `节点 ${node.id} 渲染区域超出画板 ${board.artboardId} 边界。`,
+						hint: `请调整 ${node.id} 的定位或尺寸（left-[…] / top-[…] / w-[…] / h-[…]），或在需要裁切时为父容器添加 overflow-hidden。`
+					});
+				}
+			}
+			if (node.kind === "Text") {
+				const chain = ancestorChain(node);
+				const hasBgImage = chain.some((a) => a.backgroundImage && a.backgroundImage !== "none");
+				const fgRaw = parseColor(node.color);
+				if (!hasBgImage && fgRaw) {
+					let bg = {
+						r: 255,
+						g: 255,
+						b: 255,
+						a: 1
+					};
+					for (const item of chain) {
+						const parsedBg = parseColor(item.backgroundColor);
+						if (parsedBg && parsedBg.a > 0) bg = compositeOver({
+							...parsedBg,
+							a: parsedBg.a * item.opacity
+						}, bg);
+					}
+					const ratio = contrastRatio(compositeOver({
+						...fgRaw,
+						a: fgRaw.a * node.opacity
+					}, bg), bg);
+					const threshold = node.fontSize >= 24 || node.fontSize >= 18.66 && node.fontWeight >= 700 ? 3 : 4.5;
+					if (ratio < threshold) issues.push({
+						code: "LAYOUT_CONTRAST_LOW",
+						severity: ratio < 3 ? "error" : "warning",
+						pageId: board.pageId,
+						artboardId: board.artboardId,
+						designId: node.id,
+						box,
+						message: `文本 ${node.id} 与背景对比度仅 ${ratio.toFixed(2)}:1（低于 WCAG AA ${threshold}:1）。`,
+						hint: `请提高文本与背景的明暗反差，例如改为 text-[#1f2937]（浅底）或 text-[#ffffff]（深底）。`
+					});
+				}
+			}
+			if (node.childrenIds.length > 1) for (let i = 0; i < node.childrenIds.length; i++) {
+				const a = byId.get(node.childrenIds[i]);
+				if (!a || a.box.width < 1 || a.box.height < 1 || a.hasNegativeMargin) continue;
+				for (let j = i + 1; j < node.childrenIds.length; j++) {
+					const b = byId.get(node.childrenIds[j]);
+					if (!b || b.box.width < 1 || b.box.height < 1 || b.hasNegativeMargin) continue;
+					const bothText = a.kind === "Text" && b.kind === "Text";
+					const textAndContent = a.kind === "Text" && [
+						"Text",
+						"Image",
+						"Instance"
+					].includes(b.kind) || b.kind === "Text" && [
+						"Text",
+						"Image",
+						"Instance"
+					].includes(a.kind);
+					if (!bothText && !textAndContent) continue;
+					const ix1 = Math.max(a.box.x, b.box.x);
+					const iy1 = Math.max(a.box.y, b.box.y);
+					const ix2 = Math.min(a.box.x + a.box.width, b.box.x + b.box.width);
+					const iy2 = Math.min(a.box.y + a.box.height, b.box.y + b.box.height);
+					if (ix2 <= ix1 || iy2 <= iy1) continue;
+					const overlapArea = (ix2 - ix1) * (iy2 - iy1);
+					const minArea = Math.min(a.box.width * a.box.height, b.box.width * b.box.height);
+					if (minArea > 0 && overlapArea / minArea > .15) issues.push({
+						code: "LAYOUT_SIBLING_OVERLAP",
+						severity: bothText ? "error" : "warning",
+						pageId: board.pageId,
+						artboardId: board.artboardId,
+						designId: b.id,
+						box: roundBox(b.box),
+						message: `兄弟图层 ${a.id} 与 ${b.id} 存在显著重叠（占比 ${Math.round(overlapArea / minArea * 100)}%）。`,
+						hint: `请调整 ${a.id} 或 ${b.id} 的位置坐标（left-[…] / top-[…]），或在父容器上改用 flex flex-col gap-4 自动流式排布。`
+					});
+				}
+			}
+		}
+	}
+	return issues;
+}
+/**
+* Self-contained DOM collector meant to run inside either a ShadowRoot (editor canvas)
+* or an offline CDP headless browser page. Has zero external imports so `.toString()`
+* can be evaluated directly via CDP `Runtime.evaluate`.
+*/
+function collectDomSnapshotsInBrowser(root, options = {}) {
+	const scale = options.scale && options.scale > 0 ? options.scale : 1;
+	const pageId = options.pageId || "main";
+	const view = root.ownerDocument?.defaultView ?? globalThis.window;
+	const pageOrigin = root.querySelector("[data-page-origin]") ?? root;
+	const topCandidates = Array.from(pageOrigin.children).filter((el) => el.hasAttribute("data-design-id") && el.getAttribute("data-design-kind") === "Frame");
+	const boards = options.artboardId ? topCandidates.filter((el) => el.getAttribute("data-design-id") === options.artboardId) : topCandidates;
+	const toBox = (el) => {
+		const rect = el.getBoundingClientRect();
+		return {
+			x: rect.left / scale,
+			y: rect.top / scale,
+			width: rect.width / scale,
+			height: rect.height / scale
+		};
+	};
+	const results = [];
+	for (const boardEl of boards) {
+		const artboardId = boardEl.getAttribute("data-design-id") || "";
+		const boardBox = toBox(boardEl);
+		const nodes = [];
+		const walk = (el, parentId) => {
+			const id = el.getAttribute("data-design-id");
+			if (!id) return;
+			const cs = view.getComputedStyle(el);
+			if (cs.display === "none" || cs.visibility === "hidden") return;
+			const childrenEls = Array.from(el.children).filter((c) => c.hasAttribute("data-design-id"));
+			const mt = Number.parseFloat(cs.marginTop) || 0;
+			const ml = Number.parseFloat(cs.marginLeft) || 0;
+			const mr = Number.parseFloat(cs.marginRight) || 0;
+			const mb = Number.parseFloat(cs.marginBottom) || 0;
+			nodes.push({
+				id,
+				kind: el.getAttribute("data-design-kind") || "Frame",
+				parentId,
+				className: typeof el.className === "string" ? el.className : el.getAttribute("class") || "",
+				box: toBox(el),
+				scrollWidth: el.scrollWidth ?? el.clientWidth,
+				scrollHeight: el.scrollHeight ?? el.clientHeight,
+				clientWidth: el.clientWidth,
+				clientHeight: el.clientHeight,
+				overflowX: cs.overflowX,
+				overflowY: cs.overflowY,
+				textOverflow: cs.textOverflow,
+				webkitLineClamp: cs.getPropertyValue("-webkit-line-clamp") || "",
+				color: cs.color,
+				backgroundColor: cs.backgroundColor,
+				backgroundImage: cs.backgroundImage,
+				fontSize: Number.parseFloat(cs.fontSize) || 14,
+				fontWeight: Number.parseFloat(cs.fontWeight) || 400,
+				opacity: Number.parseFloat(cs.opacity) ?? 1,
+				hasNegativeMargin: mt < 0 || ml < 0 || mr < 0 || mb < 0,
+				childrenIds: childrenEls.map((c) => c.getAttribute("data-design-id") || "").filter(Boolean)
+			});
+			for (const child of childrenEls) walk(child, id);
+		};
+		walk(boardEl, null);
+		results.push({
+			pageId,
+			artboardId,
+			box: boardBox,
+			nodes
+		});
+	}
+	return results;
+}
+function buildCdpAuditExpression(pageId, artboardId) {
+	return `(() => {
+    const collect = ${collectDomSnapshotsInBrowser.toString()};
+    const root = document.querySelector('.board-canvas') || document.body;
+    const boards = Array.from(document.querySelectorAll('[data-design-kind="Frame"][data-design-id]'))
+      .filter(el => el.parentElement && el.parentElement.hasAttribute('data-page-origin'));
+    const filtered = ${JSON.stringify(artboardId ?? null)}
+      ? boards.filter(el => el.getAttribute('data-design-id') === ${JSON.stringify(artboardId ?? null)})
+      : boards;
+    const fakeOrigin = { ownerDocument: document, children: filtered, querySelector: () => null };
+    return collect(fakeOrigin, { pageId: ${JSON.stringify(pageId)}, artboardId: ${JSON.stringify(artboardId ?? void 0)}, scale: 1 });
+  })()`;
+}
+// src/browser/cdp.ts
+function playwrightCacheRoots() {
+	const home = homedir();
+	if (process.platform === "darwin") return [path.join(home, "Library", "Caches", "ms-playwright")];
+	if (process.platform === "win32") {
+		const localAppData = process.env.LOCALAPPDATA ?? path.join(home, "AppData", "Local");
+		return [path.join(localAppData, "ms-playwright")];
+	}
+	return [path.join(home, ".cache", "ms-playwright")];
+}
+async function findPlaywrightChromium() {
+	for (const cacheRoot of playwrightCacheRoots()) {
+		if (!existsSync(cacheRoot)) continue;
+		let entries;
+		try {
+			entries = await readdir(cacheRoot);
+		} catch {
+			continue;
+		}
+		const chromiumDirs = entries.filter((name) => /^chromium-\d+/i.test(name)).sort().reverse();
+		for (const dir of chromiumDirs) {
+			const base = path.join(cacheRoot, dir);
+			const hit = (process.platform === "darwin" ? [
+				path.join(base, "chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"),
+				path.join(base, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),
+				path.join(base, "chrome-mac-x64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")
+			] : process.platform === "win32" ? [path.join(base, "chrome-win", "chrome.exe"), path.join(base, "chrome-win64", "chrome.exe")] : [path.join(base, "chrome-linux", "chrome"), path.join(base, "chrome-linux64", "chrome")]).find((c) => existsSync(c));
+			if (hit) return hit;
+		}
+	}
+	return null;
+}
+function systemBrowserCandidates() {
+	if (process.platform === "darwin") return [
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Chromium.app/Contents/MacOS/Chromium",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+		"/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"
+	];
+	if (process.platform === "win32") {
+		const pf = process.env["PROGRAMFILES"] ?? "C:\\Program Files";
+		const pf86 = process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)";
+		const lad = process.env.LOCALAPPDATA ?? path.join(homedir(), "AppData", "Local");
+		return [
+			path.join(pf, "Google", "Chrome", "Application", "chrome.exe"),
+			path.join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
+			path.join(lad, "Google", "Chrome", "Application", "chrome.exe"),
+			path.join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
+			path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+			path.join(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+		];
+	}
+	return [
+		"/usr/bin/google-chrome",
+		"/usr/bin/google-chrome-stable",
+		"/usr/bin/chromium",
+		"/usr/bin/chromium-browser",
+		"/snap/bin/chromium",
+		"/usr/bin/microsoft-edge",
+		"/usr/bin/brave-browser"
+	];
+}
+async function findChromeBinary(explicitPath) {
+	if (explicitPath?.trim()) {
+		const resolved = path.resolve(explicitPath.trim());
+		if (!existsSync(resolved)) throw new CliError("BROWSER_NOT_FOUND", `指定的浏览器不存在：${resolved}`, resolved, "请检查 --browser 参数路径，或安装 Google Chrome / Chromium。");
+		return {
+			executablePath: resolved,
+			source: "explicit"
+		};
+	}
+	const envPath = process.env.REAUI_CHROME_PATH?.trim();
+	if (envPath) {
+		const resolved = path.resolve(envPath);
+		if (!existsSync(resolved)) throw new CliError("BROWSER_NOT_FOUND", `环境变量 REAUI_CHROME_PATH 指向的浏览器不存在：${resolved}`, resolved, "请修正 REAUI_CHROME_PATH 或安装 Google Chrome / Chromium。");
+		return {
+			executablePath: resolved,
+			source: "env"
+		};
+	}
+	const pw = await findPlaywrightChromium();
+	if (pw) return {
+		executablePath: pw,
+		source: "playwright-cache"
+	};
+	const sys = systemBrowserCandidates().find((candidate) => existsSync(candidate));
+	if (sys) return {
+		executablePath: sys,
+		source: "system"
+	};
+	throw new CliError("BROWSER_NOT_FOUND", "未在本机找到可用的 Chrome / Chromium / Edge 浏览器，无法执行离线截图。", void 0, "请安装 Google Chrome / Chromium，或通过 --browser <路径> / REAUI_CHROME_PATH 指定浏览器可执行文件，或启动 REA UI 桌面版使用 Live Canvas 通道。");
+}
+var CdpClient = class CdpClient {
+	ws;
+	nextId = 1;
+	pending = /* @__PURE__ */ new Map();
+	eventWaiters = /* @__PURE__ */ new Map();
+	constructor(ws) {
+		this.ws = ws;
+		this.ws.addEventListener("message", (event) => {
+			try {
+				const msg = JSON.parse(String(event.data));
+				if (msg.id !== void 0) {
+					const item = this.pending.get(msg.id);
+					if (!item) return;
+					this.pending.delete(msg.id);
+					if (msg.error) item.reject(new Error(msg.error.message ?? "CDP 命令失败"));
+					else item.resolve(msg.result);
+				} else if (msg.method) {
+					const waiters = this.eventWaiters.get(msg.method);
+					if (waiters) {
+						this.eventWaiters.delete(msg.method);
+						for (const fn of waiters) fn();
+					}
+				}
+			} catch {}
+		});
+	}
+	static async connect(wsUrl) {
+		if (typeof WebSocket !== "function") throw new Error("当前 Node 运行时缺少原生 WebSocket（需要 Node.js 22+）。");
+		const ws = new WebSocket(wsUrl);
+		await new Promise((resolve, reject) => {
+			const timer = setTimeout(() => reject(/* @__PURE__ */ new Error("连接浏览器 DevTools 超时")), 1e4);
+			ws.addEventListener("open", () => {
+				clearTimeout(timer);
+				resolve();
+			}, { once: true });
+			ws.addEventListener("error", () => {
+				clearTimeout(timer);
+				reject(/* @__PURE__ */ new Error("无法连接到浏览器 DevTools WebSocket"));
+			}, { once: true });
+		});
+		return new CdpClient(ws);
+	}
+	send(method, params = {}) {
+		const id = this.nextId++;
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				this.pending.delete(id);
+				reject(/* @__PURE__ */ new Error(`CDP 超时：${method}`));
+			}, 2e4);
+			this.pending.set(id, {
+				resolve: (v) => {
+					clearTimeout(timer);
+					resolve(v);
+				},
+				reject: (e) => {
+					clearTimeout(timer);
+					reject(e);
+				}
+			});
+			this.ws.send(JSON.stringify({
+				id,
+				method,
+				params
+			}));
+		});
+	}
+	waitForEvent(method, timeoutMs = 15e3) {
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => reject(/* @__PURE__ */ new Error(`等待浏览器事件超时：${method}`)), timeoutMs);
+			const list = this.eventWaiters.get(method) ?? [];
+			list.push(() => {
+				clearTimeout(timer);
+				resolve();
+			});
+			this.eventWaiters.set(method, list);
+		});
+	}
+	close() {
+		for (const item of this.pending.values()) item.reject(/* @__PURE__ */ new Error("CDP 连接已关闭"));
+		this.pending.clear();
+		try {
+			this.ws.close();
+		} catch {}
+	}
+};
+async function captureHtmlWithCdp(options) {
+	const resolved = await findChromeBinary(options.browserPath);
+	const workDir = await mkdtemp(path.join(tmpdir(), "reaui-cdp-"));
+	const profileDir = path.join(workDir, "profile");
+	const htmlFile = path.join(workDir, "render.html");
+	await writeFile(htmlFile, options.html, "utf8");
+	const args = [
+		"--headless=new",
+		"--disable-gpu",
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-extensions",
+		"--hide-scrollbars",
+		"--remote-debugging-port=0",
+		`--user-data-dir=${profileDir}`,
+		...process.platform === "linux" ? ["--no-sandbox"] : [],
+		"about:blank"
+	];
+	const child = spawn(resolved.executablePath, args, { stdio: [
+		"ignore",
+		"ignore",
+		"pipe"
+	] });
+	let client;
+	try {
+		const devToolsPort = await new Promise((resolve, reject) => {
+			let stderr = "";
+			const timer = setTimeout(() => reject(/* @__PURE__ */ new Error(`启动浏览器超时：${stderr.slice(0, 400)}`)), 12e3);
+			child.stderr.on("data", (chunk) => {
+				stderr += String(chunk);
+				const match = stderr.match(/DevTools listening on ws:\/\/(?:127\.0\.0\.1|\[::1\]|localhost):(\d+)\//i);
+				if (match) {
+					clearTimeout(timer);
+					resolve(Number(match[1]));
+				}
+			});
+			child.once("error", (err) => {
+				clearTimeout(timer);
+				reject(err);
+			});
+			child.once("exit", (code) => {
+				clearTimeout(timer);
+				reject(/* @__PURE__ */ new Error(`浏览器提前退出（code=${code}）：${stderr.slice(0, 400)}`));
+			});
+		});
+		const pageTarget = (await (await fetch(`http://127.0.0.1:${devToolsPort}/json/list`)).json()).find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+		if (!pageTarget?.webSocketDebuggerUrl) throw new Error("未能获取浏览器页面调试目标。");
+		client = await CdpClient.connect(pageTarget.webSocketDebuggerUrl);
+		await client.send("Page.enable");
+		await client.send("Runtime.enable");
+		await client.send("Emulation.setDeviceMetricsOverride", {
+			width: Math.max(100, Math.ceil(options.viewportWidth)),
+			height: Math.max(100, Math.ceil(options.viewportHeight)),
+			deviceScaleFactor: options.scale,
+			mobile: false
+		});
+		const loaded = client.waitForEvent("Page.loadEventFired");
+		await client.send("Page.navigate", { url: pathToFileURL(htmlFile).href });
+		await loaded;
+		await client.send("Runtime.evaluate", {
+			awaitPromise: true,
+			expression: `(async () => {
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        const imgs = Array.from(document.images || []);
+        await Promise.all(imgs.map(img => img.complete ? Promise.resolve() : img.decode().catch(() => {})));
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      })()`
+		});
+		const box = (await client.send("Runtime.evaluate", {
+			returnByValue: true,
+			expression: `(() => {
+        const el = document.querySelector(${JSON.stringify(options.targetSelector)});
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, width: r.width, height: r.height };
+      })()`
+		})).result?.value;
+		if (!box || box.width <= 0 || box.height <= 0) throw new Error(`未能在渲染页面中找到可见目标节点：${options.targetSelector}`);
+		let auditSnapshots;
+		if (options.auditExpression) auditSnapshots = (await client.send("Runtime.evaluate", {
+			returnByValue: true,
+			expression: options.auditExpression
+		})).result?.value;
+		const shot = await client.send("Page.captureScreenshot", {
+			format: "png",
+			fromSurface: true,
+			clip: {
+				x: Math.max(0, box.x),
+				y: Math.max(0, box.y),
+				width: Math.max(1, box.width),
+				height: Math.max(1, box.height),
+				scale: 1
+			}
+		});
+		return {
+			pngBuffer: Buffer.from(shot.data, "base64"),
+			width: Math.round(box.width * options.scale),
+			height: Math.round(box.height * options.scale),
+			...auditSnapshots !== void 0 ? { auditSnapshots } : {}
+		};
+	} finally {
+		client?.close();
+		try {
+			child.kill("SIGKILL");
+		} catch {}
+		await rm(workDir, {
+			recursive: true,
+			force: true
+		}).catch(() => {});
+	}
+}
+// src/commands/screenshot.ts
+function renderMinimalCaptureHtml(bodyMarkup, css, systemCss, width, height) {
+	return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+html, body { margin: 0; padding: 0; background: transparent; }
+.capture-root { position: relative; width: ${width}px; height: ${height}px; overflow: visible; }
+.board-shift { position: relative; }
+${systemCss ? `${systemCss.replace(/<\/style/gi, "<\\/style")}\n.capture-root { font-family: var(--rea-ds-typography-family); }` : ""}
+</style>
+<style>${css.replace(/<\/style/gi, "<\\/style")}</style>
+</head>
+<body>
+<div class="capture-root">${bodyMarkup}</div>
+</body>
+</html>`;
+}
+async function runScreenshot(args) {
+	const target = args.positionals[0] ?? ".";
+	const json = args.flags.has("json");
+	const diagnose = args.flags.has("diagnose");
+	const pageWanted = value(args, "page");
+	const artboardWanted = value(args, "artboard");
+	const nodeWanted = value(args, "node");
+	const outFlag = value(args, "out");
+	const browserPath = value(args, "browser");
+	const scaleRaw = value(args, "scale", "1");
+	const scale = Number(scaleRaw);
+	try {
+		if (scale !== 1 && scale !== 2) throw new CliError("USAGE_SCALE", `--scale 仅支持 1 或 2，收到：${scaleRaw}`, target);
+		const loaded = await loadDocument(target);
+		const session = openSession(loaded.files);
+		const pageEntry = pageWanted ? session.manifest.pages.find((p) => p.id === pageWanted) : session.manifest.pages[0];
+		if (!pageEntry) throw new CliError("USAGE_PAGE", `页面不存在：${pageWanted}`, target);
+		const parsed = session.pages.get(pageEntry.id);
+		const boards = artboardsOf(parsed.page.source);
+		const board = artboardWanted ? boards.find((b) => b.designId === artboardWanted) : nodeWanted ? boards.find((b) => {
+			let cur = parsed.page.nodes.get(nodeWanted);
+			while (cur) {
+				if (cur.id === b.designId) return true;
+				cur = cur.parentId ? parsed.page.nodes.get(cur.parentId) : void 0;
+			}
+			return false;
+		}) ?? boards[0] : boards[0];
+		if (!board) throw new CliError("USAGE_ARTBOARD", `页面 ${pageEntry.id} 中找不到画板${artboardWanted ? `：${artboardWanted}` : ""}。`, target);
+		if (nodeWanted && !parsed.page.nodes.has(nodeWanted)) throw new CliError("USAGE_NODE", `页面 ${pageEntry.id} 中不存在节点：${nodeWanted}`, target);
+		const compiler = new TailwindCompiler();
+		const classNames = ["rounded-full", "max-w-none"];
+		for (const node of parsed.page.nodes.values()) if (node.element.props.className) classNames.push(node.element.props.className);
+		const { css } = await compiler.build(classNames);
+		const mimeTypes = {
+			png: "image/png",
+			jpg: "image/jpeg",
+			jpeg: "image/jpeg",
+			gif: "image/gif",
+			webp: "image/webp",
+			svg: "image/svg+xml",
+			...FONT_MIME
+		};
+		const assetUrls = Object.fromEntries(loaded.assets.map((asset) => {
+			const extension = asset.path.split(".").at(-1)?.toLowerCase() ?? "";
+			return [asset.path, `data:${mimeTypes[extension] ?? "application/octet-stream"};base64,${Buffer.from(asset.data).toString("base64")}`];
+		}));
+		const assetCss = css.replace(/url\((['"]?)(assets\/[^)'"\s]+)\1\)/g, (_m, _q, p) => `url("${assetUrls[p] ?? "data:,"}")`);
+		const customFontCss = Object.entries(assetUrls).flatMap(([p, url]) => {
+			const font = fontAssetFromPath(p);
+			return font ? [fontFaceCss(font, url)] : [];
+		}).join("\n");
+		const builtinFontCss = await resolveBuiltinFontsCss(session, css, "file");
+		const isolatedPage = (0, import_react.cloneElement)(parsed.page.source, {}, (0, import_react.cloneElement)(board.frame, { className: `${(board.frame.props.className ?? "").replace(/\b(left|top)-\[[^\]]+\]/g, "")} left-0 top-0`.trim() }));
+		const markup = (0, import_server_node.renderToStaticMarkup)((0, import_react.createElement)(PageRenderer, {
+			page: isolatedPage,
+			interactive: false,
+			assetUrls
+		}));
+		const systemCss = session.system ? cssVariables(session.system.tokens, ":root") : "";
+		const html = renderMinimalCaptureHtml(markup, [
+			builtinFontCss,
+			customFontCss,
+			assetCss
+		].filter(Boolean).join("\n"), systemCss, board.width, board.height);
+		const targetId = nodeWanted ?? board.designId;
+		const capture = await captureHtmlWithCdp({
+			html,
+			targetSelector: `[data-design-id="${targetId}"]`,
+			viewportWidth: Math.max(board.width, 100),
+			viewportHeight: Math.max(board.height, 100),
+			scale,
+			browserPath,
+			auditExpression: diagnose ? buildCdpAuditExpression(pageEntry.id, board.designId) : void 0
+		});
+		const diagnostics = diagnose && Array.isArray(capture.auditSnapshots) ? evaluateLayoutAudit(capture.auditSnapshots) : void 0;
+		const outputPath = outFlag ? path.resolve(outFlag) : !json ? path.resolve("screenshot.png") : void 0;
+		if (outputPath) {
+			await mkdir(path.dirname(outputPath), { recursive: true });
+			await writeFile(outputPath, capture.pngBuffer);
+		}
+		if (json) console.log(JSON.stringify({
+			ok: true,
+			channel: "cdp",
+			pageId: pageEntry.id,
+			artboardId: board.designId,
+			nodeId: targetId,
+			width: capture.width,
+			height: capture.height,
+			scale,
+			...outputPath ? { out: outputPath } : { base64: capture.pngBuffer.toString("base64") },
+			...diagnostics ? { diagnostics } : {},
+			warnings: loaded.warnings
+		}, null, 2));
+		else {
+			console.log(`已生成截图：${outputPath}（${capture.width}×${capture.height}，${scale}x）`);
+			if (diagnostics) {
+				console.log(`布局诊断：${diagnostics.length} 条问题`);
+				for (const d of diagnostics) console.log(`  [${d.severity}] ${d.code} (${d.designId}): ${d.message}`);
+			}
+		}
+		return 0;
+	} catch (error) {
+		printErrors([describe(error, target)], json);
+		return 1;
+	}
+}
 // src/cli.ts
-var VERSION = "0.3.0";
+var VERSION = "0.4.1";
 var HELP = `reaui ${VERSION} - REA UI 设计源命令行
 
 用法：reaui <command> [options]
@@ -51276,12 +53152,15 @@ var HELP = `reaui ${VERSION} - REA UI 设计源命令行
 命令：
   init       创建最小合法文档（rea.json + 页面）
   read       读取文档结构大纲（页面、图层、绝对坐标、文字）
+  query      按类型、类名、组件或 ID 检索节点与源码
+  edit       对目录执行局部节点修改、插替或批量原子提交
   validate   校验文档目录或 .reaui
   audit      可编辑性审计（启发式建议；--strict 警告视为失败）
   pack       打包为 .reaui
   unpack     解包 .reaui 为文档目录
   diff       比较两个设计源
   preview    生成自包含 HTML 预览
+  screenshot 通过本机浏览器 CDP 导出 PNG 截图与真实 DOM 布局诊断
   system     get|set|remove 项目设计系统（set 使用 --system <JSON文件>）
   components init <目录> 添加组件目录，自动升级 v3（保留 v4）
   mcp        启动 MCP server（转发到 @xtcel/reaui-mcp）
@@ -51323,11 +53202,14 @@ async function main(argv) {
 		switch (args.command) {
 			case "init": return await runInit(args);
 			case "read": return await runRead(args);
+			case "query": return await runQuery(args);
+			case "edit": return await runEdit(args);
 			case "validate": return await runValidate(args);
 			case "pack": return await runPack(args);
 			case "unpack": return await runUnpack(args);
 			case "diff": return await runDiff(args);
 			case "preview": return await runPreview(args);
+			case "screenshot": return await runScreenshot(args);
 			case "system": return await runSystem(args);
 			case "components": return await runComponents(args);
 			case "audit": return await runAudit(args);
