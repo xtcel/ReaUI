@@ -15,7 +15,7 @@ import { runQuery } from './commands/query';
 import { runEdit } from './commands/edit';
 import { runScreenshot } from './commands/screenshot';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 const HELP = `reaui ${VERSION} - REA UI 设计源命令行
 

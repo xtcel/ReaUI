@@ -1,6 +1,6 @@
 {
   "name": "rea-ui",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -22,6 +22,9 @@
     "reaui": "node packages/reaui-cli/bin/reaui.mjs",
     "build:cli": "pnpm --filter @xtcel/reaui-cli build",
     "build:mcp": "pnpm --filter @xtcel/reaui-mcp build",
+    "publish:npm": "node scripts/publish-npm.mjs",
+    "publish:npm:check": "node scripts/publish-npm.mjs --check-only",
+    "publish:npm:dry": "node scripts/publish-npm.mjs --dry-run",
     "build:wasm": "node scripts/build-wasm.mjs",
     "build": "pnpm build:wasm && pnpm typecheck && pnpm --filter @rea/web build",
     "site:dev": "pnpm --filter @rea/site dev",

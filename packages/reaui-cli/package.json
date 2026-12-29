@@ -52,7 +52,8 @@
   },
   "scripts": {
     "reaui": "node ./bin/reaui.mjs",
-    "build": "node scripts/build.mjs"
+    "build": "node scripts/build.mjs",
+    "prepublishOnly": "node scripts/build.mjs"
   },
   "devDependencies": {
     "@rea/design": "workspace:*",
