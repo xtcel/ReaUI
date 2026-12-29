@@ -29,5 +29,6 @@ export function fontAssetsIn(value: string): FontAsset[] {
 }
 
 export function fontFaceCss(font: FontAsset, url: string): string {
-  return `@font-face{font-family:${font.family};src:url(${JSON.stringify(url)})}`;
+  // 自定义字体同样显式声明 swap：内联进导出位图时即使字体尚未解码完成，也先回退显示文字而不是空白。
+  return `@font-face{font-family:${font.family};font-display:swap;src:url(${JSON.stringify(url)})}`;
 }

@@ -3,6 +3,8 @@ import { BUILTIN_FONT_FAMILIES, parseFontStack } from '@rea/design/fonts';
 export interface FontUsage {
   fontFamily: string;
   text: string;
+  fontWeight?: string;
+  fontStyle?: string;
 }
 
 const GENERIC_FAMILIES = new Set([
@@ -180,10 +182,16 @@ export async function collectBuiltinFontCss(
       }
       if (!resolved.size) continue;
 
+      const descriptors = ['font-style', 'font-weight', 'font-stretch', 'size-adjust', 'ascent-override', 'descent-override', 'line-gap-override', 'font-feature-settings', 'font-variation-settings']
+        .map(name => [name, style.getPropertyValue(name)] as const)
+        .filter(([, value]) => value)
+        .map(([name, value]) => `${name}:${value}`);
       const declarations = [
         `font-family:${JSON.stringify(family)}`,
-        ...(style.getPropertyValue('font-style') ? [`font-style:${style.getPropertyValue('font-style')}`] : []),
-        ...(style.getPropertyValue('font-weight') ? [`font-weight:${style.getPropertyValue('font-weight')}`] : []),
+        ...descriptors,
+        // 降级标记必须保留（内置字体原样式均为 swap），否则离屏画布的字体在
+        // 尚未解码完成时会按 block 期把文字渲染成透明，导出的位图丢失整段文字。
+        `font-display:${style.getPropertyValue('font-display') || 'swap'}`,
         `src:${rewriteFontFaceSrc(src, resolved)}`,
         ...(unicodeRange ? [`unicode-range:${unicodeRange}`] : []),
       ];

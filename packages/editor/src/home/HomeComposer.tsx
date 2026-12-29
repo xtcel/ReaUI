@@ -13,6 +13,7 @@ import { buildSystemMenuModel } from './systemMenu';
 import type { SystemMenuModel } from './systemMenu';
 
 interface ComposerProps {
+  workspace?: boolean;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   prompt: string; onPrompt: (value: string) => void; onSend: () => void; onStop: () => void;
   sendKey: 'enter' | 'command'; running: boolean; preparing: boolean; busy: boolean;
@@ -169,11 +170,12 @@ export function HomeComposer(props: ComposerProps) {
       tokenReferenceCount,
     }) : null
   ), [onManageSystem, systems, lockedSystem, selectedSystem, selectedSystemHash, onBrowseSystems, onClearSystem, tokenReferenceCount]);
+  const directoryButton = <button type="button" className="home-directory-button" title={project?.path || '选择工作目录，关联本地项目代码'} disabled={running || preparing} onClick={onProject}><Folder size={17} /><span>{project?.name || '工作目录'}</span><ChevronDown size={14} /></button>;
   return <>
     <form className="home-composer" onSubmit={event => { event.preventDefault(); onSend(); }}>
       <div className="home-composer-surface">
         {(elements.length > 0 || attachments.length > 0 || references.length > 0) && <div className="home-composer-chips" aria-label="设计参考">{elements.map(element => <span key={`${element.pageId}:${element.designId}`} className="is-element"><Sparkles size={13} /><span title={`引用元素：${element.name}`}>{element.name}</span><button type="button" disabled={running || preparing} aria-label={`移除引用 ${element.name}`} onClick={() => onRemoveElement?.(element)}><X size={12} /></button></span>)}{attachments.map((file, index) => <span key={`${file.name}-${index}`}><Paperclip size={13} /><span title={file.name}>{file.name}</span><button type="button" disabled={running || preparing} aria-label={`移除附件 ${file.name}`} onClick={() => onRemoveAttachment(index)}><X size={12} /></button></span>)}{references.map(doc => <span key={doc.id}><Folder size={13} /><span title={`引用项目：${doc.name}`}>{doc.name}</span><button type="button" disabled={running || preparing} aria-label={`移除引用 ${doc.name}`} onClick={() => onRemoveReference(doc.id)}><X size={12} /></button></span>)}</div>}
-        <textarea ref={inputRef} aria-label="描述你的设计想法" disabled={running || preparing} placeholder="描述你的想法，让我们一起把它变成设计…" value={prompt} maxLength={12000} rows={3} onChange={event => onPrompt(event.currentTarget.value)} onKeyDown={event => {
+        <textarea ref={inputRef} aria-label="描述你的设计想法" disabled={running || preparing} placeholder={props.workspace ? "描述你想要的界面，或添加设计文件作为参考…" : "描述你的想法，让我们一起把它变成设计…"} value={prompt} maxLength={12000} rows={3} onChange={event => onPrompt(event.currentTarget.value)} onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.shiftKey || event.altKey) return;
           if (sendKey === 'command' ? event.metaKey || event.ctrlKey : !event.metaKey && !event.ctrlKey) { event.preventDefault(); onSend(); }
         }} />
@@ -181,16 +183,17 @@ export function HomeComposer(props: ComposerProps) {
           <div className="home-composer-context">
             <button ref={addButton} type="button" className="composer-add-button" aria-label="添加设计上下文" title="添加设计上下文" aria-haspopup="menu" aria-expanded={menuOpen} disabled={running || preparing} onClick={() => { setSystemMenuOpen(false); setMenuOpen(value => !value); }} onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); setSystemMenuOpen(false); setMenuOpen(true); } }}><Plus size={21} /></button>
             {onManageSystem ? <button ref={systemButton} type="button" className="composer-system-picker" aria-label={lockedSystem ? `设计系统：${lockedSystem}` : '未设置设计系统，点击选择或创建'} title={lockedSystem ? `当前设计系统：${lockedSystem}` : '选择或创建设计系统'} aria-haspopup="menu" aria-expanded={systemMenuOpen} disabled={running || preparing} onClick={() => { setMenuOpen(false); setSystemMenuOpen(value => !value); }} onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setMenuOpen(false); setSystemMenuOpen(true); } }}><Palette size={19} className="composer-system-icon" /><span>{lockedSystem || '未设置设计系统'}</span><ChevronDown size={14} className="composer-system-chevron" /></button> : lockedSystem ? <label className="composer-system-picker" title="本文档已固定设计系统"><Palette size={19} /><select aria-label="本文档的设计系统" value={lockedSystem} disabled><option>{lockedSystem}</option></select></label> : <label className="composer-system-picker" htmlFor={systemId} title="选择设计系统"><Palette size={19} /><select id={systemId} aria-label="选择设计系统" value={selectedSystem} disabled={running || preparing} onChange={event => onSystem(event.currentTarget.value)}>{!selectedSystem && <option value="">未设置设计系统</option>}{systems.map(system => <option key={system.id} value={system.id}>{system.name}</option>)}</select></label>}
+            {props.workspace && directoryButton}
           </div>
           <div className="home-composer-send">
-            <button type="button" className="composer-agent-button" aria-label={`${agentName}：${connectionLabel}，打开设置`} title={`${agentName} · ${connectionLabel}\n模型：${agentModel}${connectionError ? `\n${connectionError}` : ''}`} onClick={onAgentSettings}><span className={`composer-agent-status is-${connection}`} aria-hidden="true" /><span className="composer-agent-icon" aria-hidden="true"><SquareTerminal size={20} /></span></button>
+            <button type="button" className="composer-agent-button" aria-label={`${agentName}：${connectionLabel}，打开设置`} title={`${agentName} · ${connectionLabel}\n模型：${agentModel}${connectionError ? `\n${connectionError}` : ''}`} onClick={onAgentSettings}><span className={`composer-agent-status is-${connection}`} aria-hidden="true" />{props.workspace && <span className="composer-model">{agentName}</span>}<span className="composer-agent-icon" aria-hidden="true"><SquareTerminal size={20} /></span></button>
             {running ? <button type="button" className="home-send-button is-stopping" aria-label="停止生成" title="停止生成" onClick={onStop}><Square size={17} fill="currentColor" /></button> : <button type="submit" className="home-send-button" disabled={!prompt.trim() || busy || preparing} aria-label="生成 UI" title="生成 UI">{preparing ? <LoaderCircle className="composer-preparing" size={21} /> : <ArrowUp size={23} strokeWidth={2.5} />}</button>}
           </div>
         </div>
       </div>
-      <div className="home-composer-footer"><button type="button" className="home-directory-button" title={project?.path || '选择工作目录，关联本地项目代码'} disabled={running || preparing} onClick={onProject}><Folder size={17} /><span>{project?.name || '工作目录'}</span><ChevronDown size={14} /></button></div>
+      {!props.workspace && <div className="home-composer-footer">{directoryButton}</div>}
     </form>
-    <p className="home-composer-note"><span>{sendKey === 'enter' ? 'Enter 生成，Shift + Enter 换行' : '⌘ / Ctrl + Enter 生成'}</span><span>{agentName} · 可编辑设计</span></p>
+    <p className={props.workspace ? "sr-only" : "home-composer-note"}><span>{sendKey === 'enter' ? 'Enter 生成，Shift + Enter 换行' : '⌘ / Ctrl + Enter 生成'}</span><span>{agentName} · 可编辑设计</span></p>
     {menuOpen && addButton.current && <AddContextMenu anchor={addButton.current} onClose={closeMenu} onAttach={onAttach} onReferences={onReferences} onProject={onProject} />}
     {systemMenuOpen && systemButton.current && onManageSystem && systemMenuModel && <SystemPickerMenu anchor={systemButton.current} menu={systemMenuModel} onSelectSystem={onSystem} onManageSystem={onManageSystem} onBrowseSystems={onBrowseSystems} onClearSystem={onClearSystem} onClose={closeSystemMenu} />}
   </>;

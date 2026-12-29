@@ -37,12 +37,12 @@ describe('export builtin font slice matching', () => {
   });
 
   it('collects only matching built-in @font-face slices and skips cross-origin stylesheets', async () => {
-    const mockRule = (family: string, range: string, src: string, weight = '100 900') => ({
+    const mockRule = (family: string, range: string, src: string, weight = '100 900', display = 'swap') => ({
       type: 4,
       cssText: `@font-face { font-family: "${family}"; }`,
       style: {
         getPropertyValue: (prop: string) =>
-          ({ 'font-family': `"${family}"`, 'unicode-range': range, src, 'font-weight': weight, 'font-style': 'normal' }[prop] ?? ''),
+          ({ 'font-family': `"${family}"`, 'unicode-range': range, src, 'font-weight': weight, 'font-style': 'normal', 'font-display': display, 'font-stretch': '75% 125%' }[prop] ?? ''),
       },
     });
     const fakeDoc = {
@@ -78,6 +78,8 @@ describe('export builtin font slice matching', () => {
     ]);
     expect(css).toContain('font-family:"Inter"');
     expect(css).toContain('font-family:"Noto Sans SC"');
+    expect(css).toContain('font-display:swap');
+    expect(css).toContain('font-stretch:75% 125%');
     expect(css).toContain('data:font/woff2;base64,INLINE');
     expect(css).not.toContain('cyrillic');
     expect(css).not.toContain('9999');

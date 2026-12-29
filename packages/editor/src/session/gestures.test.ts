@@ -14,6 +14,13 @@ describe('canvas geometry', () => {
     expect(transformRect({ x: 10, y: 20, width: 100, height: 50 }, { x: 20, y: 10 }, 1, 12)).toEqual({ x: 10, y: 20, width: 120, height: 60 });
     expect(drawingRect({ x: 100, y: 100 }, { x: -40, y: -20 })).toEqual({ x: 60, y: 80, width: 40, height: 20 });
   });
+  it('fits tall boards between the floating toolbar and zoom controls', () => {
+    const board = { x: -200, y: -100, width: 390, height: 844 };
+    const camera = fitBounds(board, { width: 800, height: 720 });
+    const top = board.y * camera.zoom + camera.y;
+    expect(top - 30).toBeGreaterThan(26 + 48);
+    expect(top + board.height * camera.zoom).toBeLessThanOrEqual(720 - 60);
+  });
   it('fits negative coordinates and distant floating layers within the viewport', () => {
     const bounds = contentBounds([{ x: -200, y: -100, width: 100, height: 200 }, { x: 1000, y: 300, width: 400, height: 200 }]);
     expect(bounds).toEqual({ x: -200, y: -100, width: 1600, height: 600 });

@@ -27,6 +27,38 @@ export interface RasterOptions {
 }
 
 const MIME: Record<RasterOptions['format'], string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+const FONT_WAIT_MS = 3000;
+
+/**
+ * 预热与导出图相同的 @font-face：先把内联字体的数据 URL 在宿主文档里加载解码，
+ * 再生成离屏 SVG。否则部分环境下离屏文档的字体尚未解码完成就完成 drawImage，
+ * 文字会在 font-display 的 block 期被绘成透明，导出的 PNG/JPG/WEBP 丢失文字。
+ * 字体加载失败或超时不阻塞导出，@font-face 已声明 swap 兜底显示文字。
+ */
+async function warmFonts(doc: Document, css: string, usages: readonly FontUsage[]): Promise<() => void> {
+  const fonts = doc.fonts;
+  const host = doc.head ?? doc.documentElement;
+  if (!css || !fonts?.load || !host) return () => {};
+  const style = doc.createElement('style');
+  style.setAttribute('data-reaui-export-fonts', '');
+  style.textContent = css;
+  host.append(style);
+  const seen = new Set<string>();
+  const tasks: Promise<unknown>[] = [];
+  for (const usage of usages) {
+    const spec = `${usage.fontStyle || 'normal'} ${usage.fontWeight || '400'} 16px ${usage.fontFamily}`;
+    if (seen.has(spec)) continue;
+    seen.add(spec);
+    try {
+      tasks.push(Promise.resolve(fonts.load(spec, usage.text)).catch(() => {}));
+    } catch { /* 非常规字体栈不作为导出失败。 */ }
+  }
+  const timeout = () => new Promise(resolve => setTimeout(resolve, FONT_WAIT_MS));
+  await Promise.race([Promise.allSettled(tasks), timeout()]);
+  await Promise.race([fonts.ready.catch(() => {}), timeout()]);
+  return () => style.remove();
+}
+
 
 export async function dataUrlOf(url: string): Promise<string> {
   if (!url || url.startsWith('data:')) return url;
@@ -102,7 +134,7 @@ export async function rasterize(element: Element, options: RasterOptions): Promi
     }
     if (family && (node.getAttribute('data-design-kind') === 'Text' || node.children.length === 0)) {
       const text = node.textContent ?? '';
-      if (text.trim()) usages.push({ fontFamily: family, text });
+      if (text.trim()) usages.push({ fontFamily: family, text, fontWeight: node.style?.fontWeight, fontStyle: node.style?.fontStyle });
     }
   }
   const builtinCss = await collectBuiltinFontCss(element.ownerDocument, usages, dataUrlOf);
@@ -117,6 +149,7 @@ export async function rasterize(element: Element, options: RasterOptions): Promi
   // 必须用 data URL：blob URL 承载的 foreignObject 会让 canvas 变成「受污染」状态，
   // 之后 toBlob 直接抛 SecurityError。
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+  const releaseFonts = await warmFonts(element.ownerDocument, allFontCss, usages);
   try {
     const image = new Image();
     await new Promise<void>((resolve, reject) => {
@@ -124,6 +157,8 @@ export async function rasterize(element: Element, options: RasterOptions): Promi
       image.onerror = () => reject(new Error('图层渲染失败，无法导出。'));
       image.src = url;
     });
+    // onload 只保证资源加载完成，不代表离屏文档已完成解码与文字排版；显式等待解码完成再绘制。
+    try { await image.decode(); } catch { /* 解码不可用时沿用已加载图像绘制。 */ }
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
@@ -140,5 +175,5 @@ export async function rasterize(element: Element, options: RasterOptions): Promi
     // 浏览器不支持所选编码时会静默回退成 PNG；宁可按失败处理，也不生成扩展名与内容不符的文件。
     if (blob.type !== MIME[format]) throw new Error(`当前环境不支持 ${format.toUpperCase()} 导出，请改用 PNG。`);
     return blob;
-  } finally { /* data URL 无需释放。 */ }
+  } finally { releaseFonts(); /* data URL 无需释放。 */ }
 }

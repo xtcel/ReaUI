@@ -13,8 +13,17 @@ export function contentBounds(rects: readonly Rect[]): Rect {
   return { x, y, width: Math.max(1, ...rects.map(r => r.x + r.width - x)), height: Math.max(1, ...rects.map(r => r.y + r.height - y)) };
 }
 export function fitBounds(bounds: Rect, viewport: Size): Camera {
-  const zoom = Math.max(.1, Math.min(1, Math.max(1, viewport.width - 96) / bounds.width, Math.max(1, viewport.height - 140) / bounds.height));
-  return { zoom, x: (viewport.width - bounds.width * zoom) / 2 - bounds.x * zoom, y: (viewport.height - bounds.height * zoom) / 2 - bounds.y * zoom + 8 };
+  // Keep a frame's editable label below the floating tools (including the ruler)
+  // and its bottom edge above the zoom controls, also when fitting a tall selection.
+  const top = 108, bottom = 64;
+  const zoom = Math.max(.1, Math.min(1, Math.max(1, viewport.width - 96) / bounds.width, Math.max(1, viewport.height - top - bottom) / bounds.height));
+  const margin = (viewport.height - bounds.height * zoom) / 2;
+  const offset = Math.min((top - bottom) / 2, Math.max(0, top - margin));
+  return {
+    zoom,
+    x: (viewport.width - bounds.width * zoom) / 2 - bounds.x * zoom,
+    y: margin + offset - bounds.y * zoom,
+  };
 }
 
 export type GestureMode = 'panning' | 'marquee' | 'moving' | 'resizing' | 'rotating' | 'drawing';
