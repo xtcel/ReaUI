@@ -364,6 +364,7 @@ function main() {
 
   let authDir = null;
   let authFile = null;
+  let authEnv = env;
   const workTempDir = mkdtempSync(join(tmpdir(), 'reaui-npm-pack-'));
 
   try {
@@ -400,10 +401,22 @@ function main() {
       authDir = tempAuth.authDir;
       authFile = tempAuth.authFile;
 
+      // pnpm v12 全局 config.yaml 中的 _auth 优先级高于 --npmrc-auth-file，
+      // 必须隔离全局配置并通过 pnpm_config__auth 显式注入本次 .env 的 NPM_TOKEN。
+      authEnv = {
+        ...env,
+        XDG_CONFIG_HOME: authDir,
+        pnpm_config__auth: JSON.stringify({
+          [registry]: {
+            '@': { authToken: token },
+          },
+        }),
+      };
+
       const whoamiRes = runCommand(
         'pnpm',
         ['whoami', '--registry', registry, '--npmrc-auth-file', authFile],
-        { env },
+        { env: authEnv },
       );
       if (whoamiRes.status !== 0) {
         const detail = redact(whoamiRes.stderr || whoamiRes.stdout, token);
@@ -420,7 +433,7 @@ function main() {
     // 5. 检查线上版本并发布
     for (const pkgSpec of targets) {
       const version = versions.get(pkgSpec.key);
-      const existsOnline = isVersionPublished(pkgSpec.name, version, registry, env);
+      const existsOnline = isVersionPublished(pkgSpec.name, version, registry, authEnv);
       if (existsOnline) {
         if (opts.dryRun) {
           console.log(
@@ -461,7 +474,7 @@ function main() {
       }
 
       console.log(`→ ${opts.dryRun ? 'Dry-run 发布' : '发布'}：${pkgSpec.name}@${version}`);
-      const pubRes = runCommand('pnpm', publishArgs, { env });
+      const pubRes = runCommand('pnpm', publishArgs, { env: authEnv });
       if (pubRes.stdout) console.log(redact(pubRes.stdout, token));
       if (pubRes.stderr) console.error(redact(pubRes.stderr, token));
       if (pubRes.status !== 0) {
